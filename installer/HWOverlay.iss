@@ -62,7 +62,9 @@ Name: "{autodesktop}\HWOverlay"; Filename: "{app}\HWOverlay.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\HWOverlay.exe"; Parameters: "--autostart on"; StatusMsg: "Turning on start with Windows…"; Tasks: autostart; Flags: runhidden waituntilterminated
-Filename: "{app}\HWOverlay.exe"; Description: "Start HWOverlay"; Flags: postinstall nowait skipifsilent
+; A postinstall entry runs as the original, not elevated user by default. CreateProcess cannot elevate,
+; and the overlay requires administrator rights, so it would fail with code 740.
+Filename: "{app}\HWOverlay.exe"; Description: "Start HWOverlay"; Flags: postinstall nowait skipifsilent runascurrentuser
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM HWOverlay.exe"; Flags: runhidden; RunOnceId: "StopOverlay"
