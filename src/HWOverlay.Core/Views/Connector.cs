@@ -42,10 +42,10 @@ public static class Connector
 
         double full = LimitOf(settings).Critical * Headroom;
         Severity overload = c.Pins.Max(p => OverloadOf(p.Amps, settings));
-        Cell title = overload == Severity.Critical ? new Cell("12V-2x6: перегрузка контакта", Severity.Critical)
-            : c.Uneven ? new Cell("12V-2x6: перекос нагрузки", Severity.Warning)
-            : overload == Severity.Warning ? new Cell("12V-2x6: близко к пределу", Severity.Warning)
-            : new Cell("Разъём 12V-2x6");
+        Cell title = overload == Severity.Critical ? new Cell("12V-2x6: pin overload", Severity.Critical)
+            : c.Uneven ? new Cell("12V-2x6: uneven load", Severity.Warning)
+            : overload == Severity.Warning ? new Cell("12V-2x6: near the limit", Severity.Warning)
+            : new Cell("12V-2x6 connector");
         return new ConnectorCard(
             title,
             new Cell(Format.Value(Quantity.Current, c.Total)),
@@ -62,7 +62,7 @@ public static class Connector
         var cells = new List<Cell> { new(Format.Value(Quantity.Current, c.Total)) };
         if (c.Watts is { } w)
             cells.Add(new Cell(Format.Value(Quantity.Power, w)));
-        cells.Add(new Cell($"макс {Format.Value(Quantity.Current, c.Pins.Max(p => p.Amps))}", c.Pins.Max(p => p.Severity)));
+        cells.Add(new Cell($"max {Format.Value(Quantity.Current, c.Pins.Max(p => p.Amps))}", c.Pins.Max(p => p.Severity)));
         return cells;
     }
 

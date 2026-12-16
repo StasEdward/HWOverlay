@@ -74,7 +74,7 @@ internal sealed class App : NativeWindow
         Native.RegisterPowerSettingNotification(Handle, DisplayState, 0);
 
         _store.Changed += _ => Post(SettingsEdited);
-        _store.LoadFailed += e => Notify($"Ошибка в файле настроек, действуют прежние. {e}");
+        _store.LoadFailed += e => Notify($"settings.json has an error, the previous settings stay in use. {e}");
         _store.Watch();
         _loop.Updated += (s, demand) =>
         {
@@ -87,7 +87,7 @@ internal sealed class App : NativeWindow
         {
             _log.Write("sensors", e.ToString());
             _sensorsFailed = true;
-            Notify("Не удалось открыть датчики. Подробности в log.txt.");
+            Notify("Could not open the sensors. See log.txt for details.");
         };
         Configure();
         _loop.Start();
@@ -224,7 +224,7 @@ internal sealed class App : NativeWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _log.Write("settings", e.Message);
-            Notify($"Настройки не сохранены: {e.Message}");
+            Notify($"Settings were not saved: {e.Message}");
         }
         ApplySettings(_store.Current);
     }
@@ -233,7 +233,7 @@ internal sealed class App : NativeWindow
     {
         IReadOnlyList<string> failed = _hotkeys.Register(_settings.Hotkeys);
         if (failed.Count > 0)
-            Notify($"Клавиши заняты другой программой или записаны с ошибкой: {string.Join(", ", failed)}");
+            Notify($"These hotkeys are taken by another program or written incorrectly: {string.Join(", ", failed)}");
     }
 
     /// <summary>Tells the poll thread which sensors the visible views need.</summary>
@@ -312,7 +312,7 @@ internal sealed class App : NativeWindow
             window.Movable = _arranging;
         Redraw();
         if (_arranging)
-            Notify($"Тяните панель за середину, чтобы переместить, за край или угол, чтобы изменить размер. Закончить: {_settings.Hotkeys.GetValueOrDefault("arrange")} или меню.");
+            Notify($"Drag a panel by its middle to move it, by an edge or corner to resize it. Finish with {_settings.Hotkeys.GetValueOrDefault("arrange")} or the menu.");
     }
 
     private void OnCaught(OverlayView view)
@@ -375,27 +375,27 @@ internal sealed class App : NativeWindow
 
     private List<MenuItem> Menu() =>
     [
-        new("Минимум", () => Toggle(OverlayView.Minimal), IsShown(OverlayView.Minimal)),
-        new("Красивый", () => Toggle(OverlayView.Cards), IsShown(OverlayView.Cards)),
-        new("Полный", () => Toggle(OverlayView.Full), IsShown(OverlayView.Full)),
+        new("Minimal", () => Toggle(OverlayView.Minimal), IsShown(OverlayView.Minimal)),
+        new("Cards", () => Toggle(OverlayView.Cards), IsShown(OverlayView.Cards)),
+        new("Full", () => Toggle(OverlayView.Full), IsShown(OverlayView.Full)),
         MenuItem.Separator,
-        new("Настроить панели…", OpenPanelSettings),
-        new("Переместить и изменить размер", ToggleArranging, _arranging),
+        new("Customize panels…", OpenPanelSettings),
+        new("Move and resize", ToggleArranging, _arranging),
         AutostartItem(),
-        new("Открыть файл настроек", OpenSettings),
+        new("Open settings file", OpenSettings),
         MenuItem.Separator,
-        new("Выход", () => Native.PostQuitMessage(0)),
+        new("Exit", () => Native.PostQuitMessage(0)),
     ];
 
     private MenuItem AutostartItem()
     {
         if (!Autostart.IsAvailable)
-            return new MenuItem("Автозапуск (только из Program Files)", null);
+            return new MenuItem("Start with Windows (only from Program Files)", null);
         bool enabled = Autostart.IsEnabled;
-        return new MenuItem("Автозапуск", () =>
+        return new MenuItem("Start with Windows", () =>
         {
             if ((enabled ? Autostart.Disable() : Autostart.Enable()) is { } error)
-                Notify($"Не удалось изменить автозапуск: {error}");
+                Notify($"Could not change starting with Windows: {error}");
         }, enabled);
     }
 
@@ -404,7 +404,7 @@ internal sealed class App : NativeWindow
     {
         if (_sensorsFailed)
         {
-            Notify("Датчики не открылись, настраивать нечего. Подробности в log.txt.");
+            Notify("The sensors did not open, so there is nothing to customize. See log.txt for details.");
             return;
         }
         const int patience = 5;
@@ -431,7 +431,7 @@ internal sealed class App : NativeWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception)
         {
             _log.Write("panels", e.Message);
-            Notify($"Не удалось открыть окно настройки: {e.Message}");
+            Notify($"Could not open the settings window: {e.Message}");
         }
     }
 
@@ -442,12 +442,12 @@ internal sealed class App : NativeWindow
         {
             // The window reads the file, so it must hold the settings that work now.
             Change(s => s);
-            Notify("В settings.json была ошибка. Записаны последние рабочие настройки, ваш вариант сохранён как settings.json.bad.");
+            Notify("settings.json had an error. The last working settings were written, and your version was kept as settings.json.bad.");
         }
 
         string exe = Path.Combine(AppContext.BaseDirectory, "HWOverlay.Settings.exe");
         if (!File.Exists(exe))
-            Notify("Не найдена программа настройки HWOverlay.Settings.exe.");
+            Notify("HWOverlay.Settings.exe was not found.");
         else if (_demoFolder is not null)
             Process.Start(exe, [_demoFolder]).Dispose();
         else

@@ -26,9 +26,9 @@ public class ConnectorTests
     public void Even_load_is_normal()
     {
         ConnectorCard card = Card(Astral(8.2f, 8.3f, 8.1f, 8.3f, 8.2f, 8.1f))!;
-        Assert.Equal(new Cell("Разъём 12V-2x6"), card.Title);
-        Assert.Equal("49.2 А", card.Total.Text);
-        Assert.Equal("590 Вт", card.Power!.Text);
+        Assert.Equal(new Cell("12V-2x6 connector"), card.Title);
+        Assert.Equal("49.2 A", card.Total.Text);
+        Assert.Equal("590 W", card.Power!.Text);
         Assert.Equal(["8.2", "8.3", "8.1", "8.3", "8.2", "8.1"], card.Pins.Select(p => p.Value.Text));
         Assert.All(card.Pins, p => Assert.Equal(Severity.Normal, p.Value.Severity));
     }
@@ -37,7 +37,7 @@ public class ConnectorTests
     public void Pin_at_the_cable_limit_is_critical()
     {
         ConnectorCard card = Card(Astral(9.2f, 8, 8, 8, 8, 8))!;
-        Assert.Equal(new Cell("12V-2x6: перегрузка контакта", Severity.Critical), card.Title);
+        Assert.Equal(new Cell("12V-2x6: pin overload", Severity.Critical), card.Title);
         Assert.Equal(Severity.Critical, card.Pins[0].Value.Severity);
         Assert.Equal(Severity.Normal, card.Pins[1].Value.Severity);
     }
@@ -54,7 +54,7 @@ public class ConnectorTests
         float[] pins = [others, others, others, others, others, others];
         pins[pin] = odd;
         ConnectorCard card = Card(Astral(pins))!;
-        Assert.Equal(new Cell("12V-2x6: перекос нагрузки", Severity.Warning), card.Title);
+        Assert.Equal(new Cell("12V-2x6: uneven load", Severity.Warning), card.Title);
         Assert.Equal(Severity.Warning, card.Pins[pin].Value.Severity);
         Assert.All(card.Pins.Where((_, i) => i != pin), p => Assert.Equal(Severity.Normal, p.Value.Severity));
     }
@@ -77,7 +77,7 @@ public class ConnectorTests
     {
         MinimalRow row = Row(Astral(9.5f, 8, 8, 8, 8, 8))!;
         Assert.Equal(
-            [new Cell("49.5 А"), new Cell("594 Вт"), new Cell("макс 9.5 А", Severity.Critical)],
+            [new Cell("49.5 A"), new Cell("594 W"), new Cell("max 9.5 A", Severity.Critical)],
             row.Cells);
     }
 
@@ -100,8 +100,8 @@ public class ConnectorTests
     public void Full_view_marks_an_overloaded_pin()
     {
         IReadOnlyList<FullLine> lines = FullView.Build(Astral(9.5f, 8, 8, 8, 8, 8), Settings, 100, 1, 0).Columns[0];
-        Assert.Equal(Severity.Critical, lines.Single(l => l.Text == "12VHPWR Pin 1" && l.Value!.Text == "9.5 А").Value!.Severity);
-        Assert.Equal(Severity.Normal, lines.Single(l => l.Text == "12VHPWR Connector" && l.Value!.Text == "49.5 А").Value!.Severity);
+        Assert.Equal(Severity.Critical, lines.Single(l => l.Text == "12VHPWR Pin 1" && l.Value!.Text == "9.5 A").Value!.Severity);
+        Assert.Equal(Severity.Normal, lines.Single(l => l.Text == "12VHPWR Connector" && l.Value!.Text == "49.5 A").Value!.Severity);
     }
 
     [Fact]

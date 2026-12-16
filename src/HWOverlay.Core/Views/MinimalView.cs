@@ -37,7 +37,7 @@ public static class MinimalView
     public static IReadOnlyList<MinimalRow> Cap(IReadOnlyList<MinimalRow> rows, int max)
     {
         max = Math.Max(2, max);
-        return rows.Count <= max ? rows : [.. rows.Take(max - 1), new MinimalRow("", [new Cell($"… ещё {rows.Count - max + 1}", Severity.Muted)])];
+        return rows.Count <= max ? rows : [.. rows.Take(max - 1), new MinimalRow("", [new Cell($"… {rows.Count - max + 1} more", Severity.Muted)])];
     }
 
     private static IReadOnlyList<Cell> Ready(string category, IReadOnlyList<string> selected, Snapshot s, AppSettings settings)

@@ -63,7 +63,7 @@ var loop = new PollLoop(
     {
         ISensorSource source = demo is null ? new LhmSensorSource() : new RecordedSource(demo, animate: true);
         if (!source.DriverAvailable)
-            app?.Notify("Драйвер PawnIO недоступен: нет температур процессора и датчиков платы. Установите его с pawnio.eu и перезапустите HWOverlay.");
+            app?.Notify("The PawnIO driver is not available, so CPU temperatures and motherboard sensors are missing. Install it from pawnio.eu and restart HWOverlay.");
         return source;
     },
     new DiskActivity(),
@@ -73,7 +73,7 @@ app = new App(store, settingsPath, Path.Combine(local, "catalog.json"), demo is 
 using (app)
 {
     if (settingsError is not null)
-        app.Notify($"Ошибка в файле настроек, действуют стандартные. {settingsError}");
+        app.Notify($"settings.json has an error, the default settings are in use. {settingsError}");
     using Timer? quit = demo is not null && args.Length > 2
         ? new Timer(_ => Native.PostMessageW(app.Handle, Native.WmClose, 0, 0), null, TimeSpan.FromSeconds(int.Parse(args[2])), Timeout.InfiniteTimeSpan)
         : null;

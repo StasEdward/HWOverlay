@@ -26,17 +26,17 @@ public class CardsViewTests
     {
         IReadOnlyList<Card> cards = _sut.Build(Fixture.Snapshot(), Settings, default);
         GraphCard cpu = Assert.IsType<GraphCard>(cards[0]);
-        Assert.Equal(("CPU, температура за 60 с", Accent.Blue, "38°C", "3%", "17 Вт"),
+        Assert.Equal(("CPU temperature, last 60 s", Accent.Blue, "38°C", "3%", "17 W"),
             (cpu.Title, cpu.Accent, cpu.Main.Text, cpu.Load!.Text, cpu.Power!.Text));
         GraphCard gpu = Assert.IsType<GraphCard>(cards[1]);
-        Assert.Equal(("GPU, температура за 60 с", Accent.Teal, "41°C"), (gpu.Title, gpu.Accent, gpu.Main.Text));
+        Assert.Equal(("GPU temperature, last 60 s", Accent.Teal, "41°C"), (gpu.Title, gpu.Accent, gpu.Main.Text));
         ListCard list = Assert.IsType<ListCard>(cards[2]);
         Assert.Equal(
         [
-            "Память: 33.3 / 64 ГБ",
-            "Вентиляторы: 1839 / 1190 / 1065",
+            "Memory: 33.3 / 64 GB",
+            "Fans: 1839 / 1190 / 1065",
             "SSD / HDD: 37°C / 35°C",
-            "Сеть: ↓ 2.6 КБ/с / ↑ 1.2 КБ/с",
+            "Network: ↓ 2.6 KB/s / ↑ 1.2 KB/s",
         ], list.Rows.Select(r => $"{r.Label}: {string.Join(" / ", r.Values.Select(v => v.Text))}"));
         Assert.Equal(3, cards.Count);
     }
@@ -81,7 +81,7 @@ public class CardsViewTests
     {
         Snapshot s = Snap(Dev(Cpu, ("CPU Total", Quantity.Load, 25)) with { ReadAt = T0 });
         GraphCard card = Assert.IsType<GraphCard>(Assert.Single(_sut.Build(s, Settings, T0)));
-        Assert.Equal(("CPU, загрузка за 60 с", "25%"), (card.Title, card.Main.Text));
+        Assert.Equal(("CPU load, last 60 s", "25%"), (card.Title, card.Main.Text));
         Assert.Null(card.Load);
         Assert.Equal(0.25, Assert.Single(card.Line).Y, 0.001);
     }
@@ -105,7 +105,7 @@ public class CardsViewTests
         Assert.DoesNotContain(_sut.Build(Fixture.Snapshot(), Settings, default).OfType<GraphCard>(), c => c.Title.StartsWith("iGPU"));
         AppSettings with = Settings with { CardsItems = ["igpu", "cpu"] };
         GraphCard igpu = Assert.IsType<GraphCard>(new CardsView().Build(Fixture.Snapshot(), with, default)[0]);
-        Assert.Equal(("iGPU, загрузка за 60 с", Accent.Neutral), (igpu.Title, igpu.Accent));
+        Assert.Equal(("iGPU load, last 60 s", Accent.Neutral), (igpu.Title, igpu.Accent));
     }
 
     [Fact]

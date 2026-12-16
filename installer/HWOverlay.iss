@@ -45,11 +45,11 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 
 [Languages]
-Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "pawnio"; Description: "Скачать и установить драйвер PawnIO {#PawnIOVersion} (3,4 МБ с github.com). Без него не будет температур процессора и датчиков платы"; Check: PawnIONeeded
-Name: "autostart"; Description: "Запускать HWOverlay при входе в Windows"
+Name: "pawnio"; Description: "Download and install the PawnIO {#PawnIOVersion} driver (3.4 MB from github.com). Without it there are no CPU temperatures and no motherboard sensors"; Check: PawnIONeeded
+Name: "autostart"; Description: "Start HWOverlay when I sign in to Windows"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
@@ -57,12 +57,12 @@ Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 
 [Icons]
 Name: "{autoprograms}\HWOverlay"; Filename: "{app}\HWOverlay.exe"
-Name: "{autoprograms}\Настройка панелей HWOverlay"; Filename: "{app}\HWOverlay.Settings.exe"
+Name: "{autoprograms}\HWOverlay panel settings"; Filename: "{app}\HWOverlay.Settings.exe"
 Name: "{autodesktop}\HWOverlay"; Filename: "{app}\HWOverlay.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\HWOverlay.exe"; Parameters: "--autostart on"; StatusMsg: "Включается автозапуск…"; Tasks: autostart; Flags: runhidden waituntilterminated
-Filename: "{app}\HWOverlay.exe"; Description: "Запустить HWOverlay"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\HWOverlay.exe"; Parameters: "--autostart on"; StatusMsg: "Turning on start with Windows…"; Tasks: autostart; Flags: runhidden waituntilterminated
+Filename: "{app}\HWOverlay.exe"; Description: "Start HWOverlay"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM HWOverlay.exe"; Flags: runhidden; RunOnceId: "StopOverlay"
@@ -105,7 +105,7 @@ end;
 
 procedure InitializeWizard;
 begin
-  DownloadPage := CreateDownloadPage('Загрузка PawnIO', 'Скачивается драйвер PawnIO с github.com.', @OnDownloadProgress);
+  DownloadPage := CreateDownloadPage('Downloading PawnIO', 'The PawnIO driver is being downloaded from github.com.', @OnDownloadProgress);
   DownloadPage.ShowBaseNameInsteadOfUrl := True;
 end;
 
@@ -127,9 +127,9 @@ begin
         Result := False
       else
         Result := SuppressibleMsgBox(
-          'Не удалось скачать PawnIO: ' + GetExceptionMessage + #13#10#13#10 +
-          'Продолжить установку без драйвера? HWOverlay будет работать, но без температур процессора и датчиков платы. ' +
-          'PawnIO можно установить позже с сайта pawnio.eu.',
+          'PawnIO could not be downloaded: ' + GetExceptionMessage + #13#10#13#10 +
+          'Continue without the driver? HWOverlay will work, but without CPU temperatures and motherboard sensors. ' +
+          'You can install PawnIO later from pawnio.eu.',
           mbError, MB_YESNO, IDYES) = IDYES;
     end;
   finally
@@ -155,14 +155,14 @@ begin
   if not PawnIOReady then
     Exit;
 
-  WizardForm.PreparingLabel.Caption := 'Устанавливается драйвер PawnIO…';
+  WizardForm.PreparingLabel.Caption := 'Installing the PawnIO driver…';
   if not Exec(ExpandConstant('{tmp}\PawnIO_setup.exe'), '-install -silent', '', SW_SHOW, ewWaitUntilTerminated, Code) then
     Code := -1;
   if Code = RebootRequired then
     NeedsRestart := True
   else if Code <> 0 then
     SuppressibleMsgBox(
-      'Установщик PawnIO завершился с кодом ' + IntToStr(Code) + '. HWOverlay будет установлен, ' +
-      'но без драйвера не покажет температуры процессора и датчики платы. Попробуйте установить PawnIO с сайта pawnio.eu.',
+      'The PawnIO installer ended with code ' + IntToStr(Code) + '. HWOverlay will be installed, ' +
+      'but without the driver it cannot show CPU temperatures and motherboard sensors. Try installing PawnIO from pawnio.eu.',
       mbError, MB_OK, IDOK);
 end;

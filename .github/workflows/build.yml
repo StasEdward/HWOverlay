@@ -74,12 +74,12 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           cat > notes.md <<EOF
-          Установщик для Windows 11 x64. .NET устанавливать не нужно, он входит в комплект.
-          Если драйвера PawnIO нет, установщик предложит скачать его с официальной страницы проекта.
+          Installer for Windows 11 x64. .NET is included, nothing else to install.
+          If the PawnIO driver is missing, the installer offers to download it from the project's official release page.
 
           SHA-256: \`$(cut -d' ' -f1 HWOverlay-Setup-$VERSION.exe.sha256)\`
 
-          Установщик не подписан, поэтому Windows SmartScreen может показать предупреждение.
+          The installer is not signed, so Windows SmartScreen may show a warning.
           EOF
           gh release create "$GITHUB_REF_NAME" \
             "HWOverlay-Setup-$VERSION.exe" "HWOverlay-Setup-$VERSION.exe.sha256" \

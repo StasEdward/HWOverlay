@@ -38,7 +38,7 @@ public static class FullView
                 if (column is null || column.Count + needed > rowsPerColumn)
                 {
                     columns.Add(column = []);
-                    column.Add(new FullLine(started ? $"{title} (продолжение)" : title, null, true));
+                    column.Add(new FullLine(started ? $"{title} (continued)" : title, null, true));
                 }
                 else if (!started)
                 {

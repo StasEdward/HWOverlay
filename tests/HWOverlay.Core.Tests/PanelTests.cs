@@ -40,8 +40,8 @@ public class PanelTests
         Assert.Equal(["cpu", "gpu", "igpu", "connector", "board", "fan", "ram", "ssd", "hdd", "net"], tree.Select(n => n.Group));
 
         PanelNode cpu = tree[0];
-        Assert.Equal(("Процессор", true), (cpu.Text, cpu.Checked));
-        Assert.Equal(["Температура", "Загрузка", "Частота", "Мощность"], cpu.Children.Take(4).Select(c => c.Text));
+        Assert.Equal(("Processor", true), (cpu.Text, cpu.Checked));
+        Assert.Equal(["Temperature", "Load", "Clock", "Power"], cpu.Children.Take(4).Select(c => c.Text));
         Assert.All(cpu.Children.Take(4), c => Assert.True(c.Checked));
         PanelNode coreMax = cpu.Children.Single(c => c.Item == CoreMax);
         Assert.Equal(("Core Max", "38°C", false), (coreMax.Text, coreMax.Value, coreMax.Checked));
@@ -69,8 +69,8 @@ public class PanelTests
     public void Unchecking_a_value_removes_it_from_the_row()
     {
         AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", "clock", false);
-        Assert.Contains("CPU: 38°C | 3% | 17 Вт", Minimal(s));
-        Assert.Contains("GPU: 41°C | 0% | 300 МГц | 8 Вт", Minimal(s));
+        Assert.Contains("CPU: 38°C | 3% | 17 W", Minimal(s));
+        Assert.Contains("GPU: 41°C | 0% | 300 MHz | 8 W", Minimal(s));
         Assert.Contains(CardsItem(Settings), CardsItem(s));   // the other panel keeps its own choice
     }
 
@@ -81,7 +81,7 @@ public class PanelTests
     {
         AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", CoreMax, true);
         string[] rows = Minimal(s);
-        Assert.Equal("CPU: 38°C | 3% | 5.5 ГГц | 17 Вт", rows[0]);
+        Assert.Equal("CPU: 38°C | 3% | 5.5 GHz | 17 W", rows[0]);
         Assert.Equal(": 38°C | Core Max", rows[1]);
     }
 
@@ -113,7 +113,7 @@ public class PanelTests
         AppSettings s = Set(Settings, OverlayView.Minimal, "ram", "used", false);
         Assert.DoesNotContain("ram", s.MinimalRows);
         s = Set(s, OverlayView.Minimal, "ram", null, true);
-        Assert.Contains("RAM: 33.3 / 64 ГБ", Minimal(s));
+        Assert.Contains("RAM: 33.3 / 64 GB", Minimal(s));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class PanelTests
         AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", "clock", false);
         s = Set(s, OverlayView.Minimal, "cpu", null, false);
         Assert.DoesNotContain(Minimal(s), r => r.StartsWith("CPU"));
-        Assert.Contains("CPU: 38°C | 3% | 17 Вт", Minimal(Set(s, OverlayView.Minimal, "cpu", null, true)));
+        Assert.Contains("CPU: 38°C | 3% | 17 W", Minimal(Set(s, OverlayView.Minimal, "cpu", null, true)));
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class PanelTests
     {
         AppSettings s = Settings with { MinimalSensors = new() { ["cpu"] = ["temp", "/gone/1"] } };
         PanelNode gone = Node(OverlayView.Minimal, s, "cpu", "/gone/1");
-        Assert.Equal(("/gone/1", "нет данных", true), (gone.Text, gone.Value, gone.Checked));
+        Assert.Equal(("/gone/1", "no data", true), (gone.Text, gone.Value, gone.Checked));
         Assert.Contains("/gone/1", Set(s, OverlayView.Minimal, "cpu", "load", true).MinimalSensors["cpu"]);
     }
 
@@ -158,7 +158,7 @@ public class PanelTests
         AppSettings s = Set(Settings, OverlayView.Cards, "gpu", HotSpot, true);
         s = Set(s, OverlayView.Cards, "gpu", "clock", true);
         GraphCard gpu = new CardsView().Build(_pc, s, default).OfType<GraphCard>().Single(c => c.Accent == Accent.Teal);
-        Assert.Equal(["Частота: 300 МГц", "GPU Hot Spot: 52°C"], gpu.Extra.Select(e => $"{e.Label}: {e.Values[0].Text}"));
+        Assert.Equal(["Clock: 300 MHz", "GPU Hot Spot: 52°C"], gpu.Extra.Select(e => $"{e.Label}: {e.Values[0].Text}"));
         Assert.Empty(new CardsView().Build(_pc, Settings, default).OfType<GraphCard>().First().Extra);
     }
 
@@ -168,7 +168,7 @@ public class PanelTests
         AppSettings s = Set(Set(Settings, OverlayView.Cards, "cpu", "temp", false), OverlayView.Cards, "cpu", "load", false);
         IReadOnlyList<Card> cards = new CardsView().Build(_pc, s, default);
         Assert.DoesNotContain(cards.OfType<GraphCard>(), c => c.Accent == Accent.Blue);
-        Assert.Contains(cards.OfType<ListCard>().Single().Rows, r => r.Label == "CPU, мощность" && r.Values[0].Text == "17 Вт");
+        Assert.Contains(cards.OfType<ListCard>().Single().Rows, r => r.Label == "CPU power" && r.Values[0].Text == "17 W");
     }
 
     [Fact]

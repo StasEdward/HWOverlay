@@ -15,33 +15,33 @@ public record Category(string Key, string Title, string Label, IReadOnlyList<Met
 public static class Panel
 {
     private static readonly Metric
-        Temperature = new("temp", "Температура"), Load = new("load", "Загрузка"), Clock = new("clock", "Частота"), Power = new("power", "Мощность");
+        Temperature = new("temp", "Temperature"), Load = new("load", "Load"), Clock = new("clock", "Clock"), Power = new("power", "Power");
 
     private static readonly Category
-        Gpu = new("gpu", "Видеокарта", "GPU", [Temperature, Load, Clock, Power]),
-        Igpu = new("igpu", "Встроенная графика", "iGPU", [Temperature, Load, Clock, Power]),
-        Pins = new("connector", "Разъём 12V-2x6", "12V", [new("pins", "Ток по контактам")]),
-        Board = new("board", "Материнская плата", "MB", []),
-        Fans = new("fan", "Вентиляторы", "FAN", [new("all", "Все вентиляторы")]),
-        Ram = new("ram", "Память", "RAM", [new("used", "Занято / всего")]),
-        Net = new("net", "Сеть", "NET", [new("speed", "Скорость загрузки и отдачи")]);
+        Gpu = new("gpu", "Graphics card", "GPU", [Temperature, Load, Clock, Power]),
+        Igpu = new("igpu", "Integrated graphics", "iGPU", [Temperature, Load, Clock, Power]),
+        Pins = new("connector", "12V-2x6 connector", "12V", [new("pins", "Current per pin")]),
+        Board = new("board", "Motherboard", "MB", []),
+        Fans = new("fan", "Fans", "FAN", [new("all", "All fans")]),
+        Ram = new("ram", "Memory", "RAM", [new("used", "Used / total")]),
+        Net = new("net", "Network", "NET", [new("speed", "Download and upload speed")]);
 
     private static readonly Category[] MinimalCategories =
     [
-        new("cpu", "Процессор", "CPU", [Temperature, Load, Clock, Power]), Gpu, Igpu, Pins, Board, Fans, Ram,
-        new("ssd", "SSD", "SSD", [new("temp", "Температура всех SSD")]),
-        new("hdd", "HDD", "HDD", [new("temp", "Температура всех HDD")]),
+        new("cpu", "Processor", "CPU", [Temperature, Load, Clock, Power]), Gpu, Igpu, Pins, Board, Fans, Ram,
+        new("ssd", "SSD", "SSD", [new("temp", "Temperature of every SSD")]),
+        new("hdd", "HDD", "HDD", [new("temp", "Temperature of every HDD")]),
         Net,
     ];
 
     private static readonly Category[] CardsCategories =
     [
         // The clock does not fit next to the graph, so it is an extra line the user can turn on.
-        new("cpu", "Процессор", "CPU", [Temperature, Load, Clock with { OnByDefault = false }, Power]),
+        new("cpu", "Processor", "CPU", [Temperature, Load, Clock with { OnByDefault = false }, Power]),
         Gpu with { Metrics = [Temperature, Load, Clock with { OnByDefault = false }, Power] },
         Igpu with { Metrics = [Temperature, Load, Clock with { OnByDefault = false }, Power] },
         Pins, Board, Fans, Ram,
-        new("disks", "Диски", "SSD / HDD", [new("temp", "Самая высокая температура")]),
+        new("disks", "Disks", "SSD / HDD", [new("temp", "Highest temperature")]),
         Net,
     ];
 

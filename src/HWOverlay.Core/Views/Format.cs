@@ -10,24 +10,24 @@ public static class Format
     {
         Quantity.Temperature or Quantity.Limit => $"{Number(value, "0")}°C",
         Quantity.Load or Quantity.Level => $"{Number(value, "0")}%",
-        Quantity.Clock => value >= 1000 ? $"{Number(value / 1000, "0.0")} ГГц" : $"{Number(value, "0")} МГц",
-        Quantity.Power => $"{Number(value, "0")} Вт",
-        Quantity.Fan => $"{Number(value, "0")} об/мин",
-        Quantity.Voltage => $"{Number(value, "0.00")} В",
-        Quantity.Current => $"{Number(value, "0.0")} А",
-        Quantity.Data => $"{Number(value, "0.0")} ГБ",
+        Quantity.Clock => value >= 1000 ? $"{Number(value / 1000, "0.0")} GHz" : $"{Number(value, "0")} MHz",
+        Quantity.Power => $"{Number(value, "0")} W",
+        Quantity.Fan => $"{Number(value, "0")} RPM",
+        Quantity.Voltage => $"{Number(value, "0.00")} V",
+        Quantity.Current => $"{Number(value, "0.0")} A",
+        Quantity.Data => $"{Number(value, "0.0")} GB",
         Quantity.Throughput => Throughput(value),
-        Quantity.Timing => $"{Number(value, "0.00")} нс",
+        Quantity.Timing => $"{Number(value, "0.00")} ns",
         _ => Number(value, "0.##"),
     };
 
-    public static string Memory(float used, float total) => $"{Number(used, "0.0")} / {Number(total, "0")} ГБ";
+    public static string Memory(float used, float total) => $"{Number(used, "0.0")} / {Number(total, "0")} GB";
 
     private static string Throughput(float value) => value switch
     {
-        >= Megabyte => $"{Number(value / Megabyte, "0.0")} МБ/с",
-        >= Kilobyte => $"{Number(value / Kilobyte, "0.0")} КБ/с",
-        _ => $"{Number(value, "0")} Б/с",
+        >= Megabyte => $"{Number(value / Megabyte, "0.0")} MB/s",
+        >= Kilobyte => $"{Number(value / Kilobyte, "0.0")} KB/s",
+        _ => $"{Number(value, "0")} B/s",
     };
 
     private static string Number(float value, string format) => value.ToString(format, CultureInfo.InvariantCulture);

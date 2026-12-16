@@ -49,7 +49,7 @@ internal static class FullRenderer
             }
         }
         if (page.PageCount > 1)
-            p.Text($"страница {page.Page + 1} из {page.PageCount}", (float)size.Width - Padding, (float)size.Height - Padding,
+            p.Text($"page {page.Page + 1} of {page.PageCount}", (float)size.Width - Padding, (float)size.Height - Padding,
                 Theme.Mono, FontSize, Theme.Secondary, alignRight: true);
     }
 

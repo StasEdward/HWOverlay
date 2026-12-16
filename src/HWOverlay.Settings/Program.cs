@@ -28,7 +28,7 @@ internal static class Program
 
         if (Catalog.Load(catalog) is not { } sensors)
         {
-            MessageBox.Show("Список датчиков ещё не создан. Откройте это окно из меню HWOverlay в трее.", "HWOverlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("The sensor list has not been made yet. Open this window from the HWOverlay menu in the notification area.", "HWOverlay", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var store = new SettingsStore(settings);

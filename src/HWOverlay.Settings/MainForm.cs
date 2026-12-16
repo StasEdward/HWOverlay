@@ -8,24 +8,24 @@ namespace HWOverlay.SettingsWindow;
 /// <summary>Content and look of every panel. Each change is saved at once, and the overlay picks it up from the file.</summary>
 internal sealed class MainForm : Form
 {
-    public const string Title = "HWOverlay: настройка панелей";
+    public const string Title = "HWOverlay: customize panels";
 
-    private const string Ready = "Изменения видны сразу. Место и размер удобнее менять мышью: меню в трее, «Переместить и изменить размер».";
+    private const string Ready = "Changes show at once. Place and size are easier to change with the mouse: tray menu, \"Move and resize\".";
 
     private static readonly (OverlayView View, string Title, string Hint)[] Panels =
     [
-        (OverlayView.Minimal, "Минимум", "Строка на категорию. Отдельные датчики идут под ней строками."),
-        (OverlayView.Cards, "Красивый", "Карточки с графиками. Отдельные датчики идут строками под графиком или в общем списке."),
-        (OverlayView.Full, "Полный", "Все датчики списком. Снимите отметку, чтобы скрыть датчик или устройство."),
+        (OverlayView.Minimal, "Minimal", "One line per category. Single sensors go on lines below it."),
+        (OverlayView.Cards, "Cards", "Cards with graphs. Single sensors go on lines below the graph or in the list card."),
+        (OverlayView.Full, "Full", "Every sensor in a list. Clear a box to hide a sensor or a whole device."),
     ];
 
     private readonly SettingsStore _store;
     private readonly Snapshot _sensors;
     private readonly SensorTree _tree = new() { Dock = DockStyle.Fill };
-    private readonly TextBox _search = new() { Dock = DockStyle.Fill, PlaceholderText = "Найти датчик" };
+    private readonly TextBox _search = new() { Dock = DockStyle.Fill, PlaceholderText = "Find a sensor" };
     private readonly Label _hint = new() { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 6, 0, 6) };
     private readonly Label _status = new() { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
-    private readonly CheckBox _enabled = new() { Text = "Показывать панель", AutoSize = true };
+    private readonly CheckBox _enabled = new() { Text = "Show this panel", AutoSize = true };
     private readonly TrackBar _scale = new() { Minimum = (int)(AppSettings.MinScale * 100), Maximum = (int)(AppSettings.MaxScale * 100), TickFrequency = 50, LargeChange = 25, SmallChange = 5 };
     private readonly TrackBar _opacity = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, LargeChange = 10 };
     private readonly Label _scaleText = new() { AutoSize = true }, _opacityText = new() { AutoSize = true };
@@ -47,7 +47,7 @@ internal sealed class MainForm : Form
         store.Load();
         _settings = store.Current;
 
-        _repair = CreateButton("Восстановить файл", Repair);
+        _repair = CreateButton("Repair the file", Repair);
         Text = Title;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Segoe UI", 10);
@@ -154,8 +154,8 @@ internal sealed class MainForm : Form
         _enabled.Margin = new Padding(3, 3, 3, 18);
         right.Controls.AddRange([
             _enabled, _scaleText, _scale, _opacityText, _opacity,
-            CreateButton("Вернуть место и размер", ResetPlace),
-            CreateButton("Вернуть датчики по умолчанию", () =>
+            CreateButton("Reset place and size", ResetPlace),
+            CreateButton("Reset sensors to default", () =>
             {
                 OverlayView view = _view;
                 Change(s => PanelTree.Reset(view, s));
@@ -232,7 +232,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            _status.Text = $"Не удалось сохранить, пробую ещё раз: {e.Message}";
+            _status.Text = $"Could not save, trying again: {e.Message}";
             _saveDelay.Start();
         }
     }
@@ -244,8 +244,8 @@ internal sealed class MainForm : Form
         _tree.Enabled = _editor.Enabled = !broken;
         _repair.Visible = broken;
         _status.Text = broken
-            ? $"В settings.json ошибка: {error} Исправьте файл, и окно обновится само. Или нажмите «Восстановить файл»: будут записаны "
-              + (_store.HasWorkingSettings ? "последние рабочие настройки" : "стандартные настройки") + ", а ваш вариант останется как settings.json.bad."
+            ? $"settings.json has an error: {error} Fix the file and this window updates itself. Or click \"Repair the file\": it writes "
+              + (_store.HasWorkingSettings ? "the last working settings" : "the default settings") + ", and your version is kept as settings.json.bad."
             : Ready;
     }
 
@@ -265,8 +265,8 @@ internal sealed class MainForm : Form
         _enabled.Checked = view.Enabled;
         _scale.Value = Math.Clamp((int)Math.Round(view.Scale * 100), _scale.Minimum, _scale.Maximum);
         _opacity.Value = Math.Clamp((int)Math.Round(view.Opacity * 100), _opacity.Minimum, _opacity.Maximum);
-        _scaleText.Text = $"Размер: {_scale.Value}%";
-        _opacityText.Text = $"Плотность подложки: {_opacity.Value}%";
+        _scaleText.Text = $"Size: {_scale.Value}%";
+        _opacityText.Text = $"Background opacity: {_opacity.Value}%";
         _tree.Refresh(PanelTree.Build(_view, _sensors, _settings));
         _updating = false;
     }

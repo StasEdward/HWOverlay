@@ -82,9 +82,9 @@ public class CardsView
         {
             // Nothing to draw a graph of: plain rows in the list card.
             if (clock is not null)
-                rows.Add(($"{name}, частота", [clock]));
+                rows.Add(($"{name} clock", [clock]));
             if (power is not null)
-                rows.Add(($"{name}, мощность", [power]));
+                rows.Add(($"{name} power", [power]));
             rows.AddRange(sensors);
             return;
         }
@@ -95,11 +95,11 @@ public class CardsView
         track.History.Add(s.Devices.First(d => d.Device.Kind == kind).ReadAt, value, settings.Periods.Fast);
 
         if (clock is not null)
-            sensors.Insert(0, ("Частота", [clock]));
+            sensors.Insert(0, ("Clock", [clock]));
         Cell? loadCell = load is { } l ? new Cell(Format.Value(Quantity.Load, l)) : null;
         string limit = kind == DeviceKind.Cpu ? "cpu" : "gpu";
         cards.Add(new GraphCard(
-            $"{name}, {(hasTemp ? "температура" : "загрузка")} за 60 с",
+            $"{name} {(hasTemp ? "temperature" : "load")}, last 60 s",
             accent,
             hasTemp ? Cell.Temperature(value, settings.Thresholds.GetValueOrDefault(limit)) : loadCell!,
             hasTemp ? loadCell : null,

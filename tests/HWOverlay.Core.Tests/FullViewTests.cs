@@ -50,7 +50,7 @@ public class FullViewTests
         Snapshot s = Snap(Dev(Cpu, ("a", Quantity.Load, 1), ("b", Quantity.Load, 2), ("c", Quantity.Load, 3)));
         FullPage page = FullView.Build(s, Settings, 3, 2, 0);
         Assert.Equal("CPU", page.Columns[0][0].Text);
-        Assert.Equal("CPU (продолжение)", page.Columns[1][0].Text);
+        Assert.Equal("CPU (continued)", page.Columns[1][0].Text);
         Assert.Equal("c", page.Columns[1][1].Text);
     }
 
@@ -58,7 +58,7 @@ public class FullViewTests
     public void Unverified_voltage_has_question_mark()
     {
         FullPage page = FullView.Build(Fixture.Snapshot(), Settings, 1000, 1, 0);
-        Assert.Equal("12.38 В ?", page.Columns[0].Single(l => l.Text == "+12V").Value!.Text);
+        Assert.Equal("12.38 V ?", page.Columns[0].Single(l => l.Text == "+12V").Value!.Text);
         Assert.Equal("38°C", page.Columns[0].Single(l => l.Text == "CPU Package" && l.Value!.Text.EndsWith("°C")).Value!.Text);
     }
 

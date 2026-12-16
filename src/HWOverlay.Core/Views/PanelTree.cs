@@ -11,7 +11,7 @@ public record PanelNode(string Group, string? Device, string? Item, string Text,
 /// <summary>The tree of what a panel can show, and how checking a node changes the settings.</summary>
 public static class PanelTree
 {
-    private const string NoData = "нет данных";
+    private const string NoData = "no data";
 
     public static IReadOnlyList<PanelNode> Build(OverlayView view, Snapshot s, AppSettings settings)
         => view == OverlayView.Full ? BuildFull(s, settings) : [.. Panel.Categories(view).Select(c => BuildCategory(view, c, s, settings))];

@@ -20,9 +20,9 @@ public class MinimalViewTests
             .Select(r => $"{r.Label}: {string.Join(" | ", r.Cells.Select(c => c.Text))}").ToArray();
         Assert.Equal(
         [
-            "CPU: 38°C | 3% | 5.5 ГГц | 17 Вт",
-            "GPU: 41°C | 0% | 300 МГц | 8 Вт",
-            "RAM: 33.3 / 64 ГБ",
+            "CPU: 38°C | 3% | 5.5 GHz | 17 W",
+            "GPU: 41°C | 0% | 300 MHz | 8 W",
+            "RAM: 33.3 / 64 GB",
             "FAN: CPU 1839 | SYS1 1190 | SYS2 1065",
             "SSD: 37°C | 37°C | 32°C",
         ], rows);
@@ -73,7 +73,7 @@ public class MinimalViewTests
         Assert.Same(rows, MinimalView.Cap(rows, 5));
         IReadOnlyList<MinimalRow> capped = MinimalView.Cap(rows, 3);
         Assert.Equal(["CPU", "GPU", ""], capped.Select(r => r.Label));
-        Assert.Equal("… ещё 3", capped[2].Cells[0].Text);
+        Assert.Equal("… 3 more", capped[2].Cells[0].Text);
     }
 
     [Fact]
