@@ -10,8 +10,12 @@
     <TieredPGO>false</TieredPGO>
     <!-- The app runs as administrator: environment variables of the user must not inject code into it. -->
     <StartupHookSupport>false</StartupHookSupport>
-    <AppHostDotNetSearch>Global</AppHostDotNetSearch>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <!-- A framework-dependent build (tools\install.ps1) takes .NET only from its global install, never from DOTNET_ROOT.
+       A self-contained build (the installer) must use its own runtime: with Global it cannot start at all. -->
+  <PropertyGroup Condition="'$(SelfContained)' != 'true'">
+    <AppHostDotNetSearch>Global</AppHostDotNetSearch>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
