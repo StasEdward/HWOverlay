@@ -1,0 +1,256 @@
+using HWOverlay.Core.Settings;
+using HWOverlay.Core.Views;
+using static HWOverlay.Core.Tests.Build;
+
+namespace HWOverlay.Core.Tests;
+
+public class PanelTests
+{
+    private const string CoreMax = "/intelcpu/0/temperature/0", HotSpot = "/gpu-nvidia/0/temperature/2", Chipset = "/lpc/it8689e/0/temperature/1";
+    private readonly Snapshot _pc = Fixture.Snapshot();
+    private static readonly AppSettings Settings = AppSettings.Default;
+
+    private IReadOnlyList<PanelNode> Tree(OverlayView view, AppSettings? s = null) => PanelTree.Build(view, _pc, s ?? Settings);
+
+    private static IEnumerable<PanelNode> Flat(IEnumerable<PanelNode> nodes) => nodes.SelectMany(n => Flat(n.Children).Prepend(n));
+
+    private PanelNode Node(OverlayView view, AppSettings s, string group, string? item)
+        => Flat(Tree(view, s)).Single(n => n.Group == group && n.Item == item && n.Device is null);
+
+    private AppSettings Set(AppSettings s, OverlayView view, string group, string? item, bool on) => PanelTree.Set(view, _pc, s, Node(view, s, group, item), on);
+
+    private string[] Minimal(AppSettings s) => [.. MinimalView.Build(_pc, s).Select(r => $"{r.Label}: {string.Join(" | ", r.Cells.Select(c => c.Text))}")];
+
+    // ---- identity
+
+    [Fact]
+    public void Sensors_with_the_same_library_id_stay_distinguishable()
+    {
+        Assert.All(_pc.Devices, d => Assert.Equal(d.Readings.Count, d.Readings.Select(r => r.Id).Distinct().Count()));
+        DeviceSnapshot gpu = _pc.Devices.Single(d => d.Device.Kind == DeviceKind.GpuDiscrete);
+        Assert.Equal("/gpu-nvidia/0/load/3#GPU Memory", gpu.Readings.Single(r => r.Name == "GPU Memory" && r.Quantity == Quantity.Load).Id);
+    }
+
+    // ---- tree
+
+    [Fact]
+    public void Minimal_tree_lists_categories_with_key_values_and_sensors()
+    {
+        IReadOnlyList<PanelNode> tree = Tree(OverlayView.Minimal);
+        Assert.Equal(["cpu", "gpu", "igpu", "connector", "board", "fan", "ram", "ssd", "hdd", "net"], tree.Select(n => n.Group));
+
+        PanelNode cpu = tree[0];
+        Assert.Equal(("Процессор", true), (cpu.Text, cpu.Checked));
+        Assert.Equal(["Температура", "Загрузка", "Частота", "Мощность"], cpu.Children.Take(4).Select(c => c.Text));
+        Assert.All(cpu.Children.Take(4), c => Assert.True(c.Checked));
+        PanelNode coreMax = cpu.Children.Single(c => c.Item == CoreMax);
+        Assert.Equal(("Core Max", "38°C", false), (coreMax.Text, coreMax.Value, coreMax.Checked));
+        Assert.All(tree.Single(n => n.Group == "hdd").Children, c => Assert.False(c.Checked));
+    }
+
+    [Fact]
+    public void Categories_with_several_devices_are_grouped_by_device()
+    {
+        PanelNode ssd = Tree(OverlayView.Minimal).Single(n => n.Group == "ssd");
+        Assert.Equal(["SanDisk SDSSDA480G (2)", "SanDisk SDSSDA480G (3)", "Samsung SSD 990 PRO 1TB"], ssd.Children.Where(c => c.Device is not null).Select(c => c.Text).Order(StringComparer.Ordinal).OrderBy(t => t.StartsWith("Samsung")));
+    }
+
+    [Fact]
+    public void Full_tree_lists_every_sensor_checked()
+    {
+        IEnumerable<PanelNode> leaves = Flat(Tree(OverlayView.Full)).Where(n => n.Item is not null);
+        Assert.Equal(_pc.Devices.Sum(d => d.Readings.Count), leaves.Count());
+        Assert.All(leaves, n => Assert.True(n.Checked));
+    }
+
+    // ---- minimal and cards
+
+    [Fact]
+    public void Unchecking_a_value_removes_it_from_the_row()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", "clock", false);
+        Assert.Contains("CPU: 38°C | 3% | 17 Вт", Minimal(s));
+        Assert.Contains("GPU: 41°C | 0% | 300 МГц | 8 Вт", Minimal(s));
+        Assert.Contains(CardsItem(Settings), CardsItem(s));   // the other panel keeps its own choice
+    }
+
+    private string CardsItem(AppSettings s) => ((GraphCard)new CardsView().Build(_pc, s, default)[0]).Power!.Text;
+
+    [Fact]
+    public void Checking_a_sensor_adds_a_line_under_its_category()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", CoreMax, true);
+        string[] rows = Minimal(s);
+        Assert.Equal("CPU: 38°C | 3% | 5.5 ГГц | 17 Вт", rows[0]);
+        Assert.Equal(": 38°C | Core Max", rows[1]);
+    }
+
+    [Fact]
+    public void Disk_sensors_name_their_disk()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "ssd", "/ssd/2/level/20", true);
+        Assert.Contains(": 99% | Life, SanDisk SDSSDA480G (2)", Minimal(s));
+    }
+
+    [Fact]
+    public void Checking_a_sensor_of_a_disabled_category_enables_it_with_that_sensor_only()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "board", Chipset, true);
+        Assert.Contains("MB: 33°C | Chipset", Minimal(s));
+        Assert.Equal(["cpu", "gpu", "connector", "board", "ram", "fan", "ssd"], s.MinimalRows);
+    }
+
+    [Fact]
+    public void Enabling_the_board_shows_its_temperatures()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "board", null, true);
+        Assert.Equal(6, MinimalView.Build(_pc, s).SelectMany(r => r.Cells).Count(c => c.Text is "Chipset" or "CPU" or "VRM MOS" or "PCIe x16" or "System #1" or "System #2"));
+    }
+
+    [Fact]
+    public void Unchecking_the_last_value_disables_the_category_and_enabling_restores_defaults()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "ram", "used", false);
+        Assert.DoesNotContain("ram", s.MinimalRows);
+        s = Set(s, OverlayView.Minimal, "ram", null, true);
+        Assert.Contains("RAM: 33.3 / 64 ГБ", Minimal(s));
+    }
+
+    [Fact]
+    public void Disabled_category_remembers_its_choice()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", "clock", false);
+        s = Set(s, OverlayView.Minimal, "cpu", null, false);
+        Assert.DoesNotContain(Minimal(s), r => r.StartsWith("CPU"));
+        Assert.Contains("CPU: 38°C | 3% | 17 Вт", Minimal(Set(s, OverlayView.Minimal, "cpu", null, true)));
+    }
+
+    [Fact]
+    public void Returning_to_the_default_choice_leaves_no_trace_in_settings()
+    {
+        AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", "clock", false);
+        Assert.Equal(["temp", "load", "power"], s.MinimalSensors["cpu"]);
+        Assert.Empty(Set(s, OverlayView.Minimal, "cpu", "clock", true).MinimalSensors);
+    }
+
+    [Fact]
+    public void Sensor_missing_now_stays_selected()
+    {
+        AppSettings s = Settings with { MinimalSensors = new() { ["cpu"] = ["temp", "/gone/1"] } };
+        PanelNode gone = Node(OverlayView.Minimal, s, "cpu", "/gone/1");
+        Assert.Equal(("/gone/1", "нет данных", true), (gone.Text, gone.Value, gone.Checked));
+        Assert.Contains("/gone/1", Set(s, OverlayView.Minimal, "cpu", "load", true).MinimalSensors["cpu"]);
+    }
+
+    [Fact]
+    public void Toggling_a_device_toggles_all_its_sensors()
+    {
+        PanelNode disk = Tree(OverlayView.Minimal).Single(n => n.Group == "ssd").Children.First(c => c.Device == "/ssd/2");
+        AppSettings s = PanelTree.Set(OverlayView.Minimal, _pc, Settings, disk, true);
+        Assert.Equal(disk.Children.Count + 1, s.MinimalSensors["ssd"].Length);
+        s = PanelTree.Set(OverlayView.Minimal, _pc, s, disk, false);
+        Assert.Empty(s.MinimalSensors);
+    }
+
+    [Fact]
+    public void Card_shows_extra_sensors_below_the_graph()
+    {
+        AppSettings s = Set(Settings, OverlayView.Cards, "gpu", HotSpot, true);
+        s = Set(s, OverlayView.Cards, "gpu", "clock", true);
+        GraphCard gpu = new CardsView().Build(_pc, s, default).OfType<GraphCard>().Single(c => c.Accent == Accent.Teal);
+        Assert.Equal(["Частота: 300 МГц", "GPU Hot Spot: 52°C"], gpu.Extra.Select(e => $"{e.Label}: {e.Values[0].Text}"));
+        Assert.Empty(new CardsView().Build(_pc, Settings, default).OfType<GraphCard>().First().Extra);
+    }
+
+    [Fact]
+    public void Card_without_temperature_and_load_becomes_rows()
+    {
+        AppSettings s = Set(Set(Settings, OverlayView.Cards, "cpu", "temp", false), OverlayView.Cards, "cpu", "load", false);
+        IReadOnlyList<Card> cards = new CardsView().Build(_pc, s, default);
+        Assert.DoesNotContain(cards.OfType<GraphCard>(), c => c.Accent == Accent.Blue);
+        Assert.Contains(cards.OfType<ListCard>().Single().Rows, r => r.Label == "CPU, мощность" && r.Values[0].Text == "17 Вт");
+    }
+
+    [Fact]
+    public void List_card_shows_selected_sensors_as_rows()
+    {
+        AppSettings s = Set(Settings, OverlayView.Cards, "board", Chipset, true);
+        Assert.Contains(new CardsView().Build(_pc, s, default).OfType<ListCard>().Single().Rows, r => r.Label == "Chipset" && r.Values[0].Text == "33°C");
+    }
+
+    // ---- full
+
+    [Fact]
+    public void Full_view_hides_unchecked_sensors_and_devices()
+    {
+        AppSettings s = Set(Settings, OverlayView.Full, "/intelcpu/0", CoreMax, false);
+        Assert.Equal([CoreMax], s.FullHidden);
+        s = Set(s, OverlayView.Full, "/gpu-nvidia/0", null, false);
+        IEnumerable<FullLine> lines = FullView.Build(_pc, s, 5000, 1, 0).Columns[0];
+        Assert.DoesNotContain(lines, l => l.Text is "Core Max" or "NVIDIA GeForce GTX 1650");
+        Assert.Contains(lines, l => l.Text == "Core Average");
+    }
+
+    [Fact]
+    public void Checking_one_sensor_of_a_hidden_device_shows_only_it()
+    {
+        AppSettings s = Set(Settings, OverlayView.Full, "/ram", null, false);
+        Assert.Equal(["/ram"], s.FullHidden);
+        s = Set(s, OverlayView.Full, "/ram", "/ram/load/0", true);
+        IReadOnlyList<FullLine> lines = FullView.Build(_pc, s, 5000, 1, 0).Columns[0];
+        int header = lines.Select((l, i) => (l, i)).Single(x => x.l.Text == "Total Memory").i;
+        Assert.Equal("Memory", lines[header + 1].Text);
+        Assert.True(lines[header + 2].IsHeader);
+        Assert.Empty(Set(s, OverlayView.Full, "/ram", null, true).FullHidden);
+    }
+
+    [Fact]
+    public void Hiding_the_last_sensor_hides_the_device()
+    {
+        AppSettings s = Settings;
+        foreach (SensorReading r in _pc.Devices.Single(d => d.Device.Id == "/ram").Readings)
+            s = Set(s, OverlayView.Full, "/ram", r.Id, false);
+        Assert.Equal(["/ram"], s.FullHidden);
+    }
+
+    // ---- polling
+
+    [Fact]
+    public void Selected_memory_module_sensor_adds_its_device_to_polling()
+    {
+        DeviceInfo dimm = new("/memory/dimm/0", "DIMM", DeviceKind.Memory);
+        DeviceInfo[] all = [Cpu, Ram, dimm, Board];
+        Assert.Equal([Ram.Id], KeyMetrics.RequiredDevices(all, ["ram"]));
+        Assert.Equal([dimm.Id, Ram.Id], KeyMetrics.RequiredDevices(all, ["ram"], ["/memory/dimm/0/temperature/0"]).Order());
+        Assert.Equal([Board.Id], KeyMetrics.RequiredDevices(all, ["board"]));
+    }
+
+    [Fact]
+    public void Defaults_can_be_restored()
+    {
+        AppSettings s = Set(Set(Settings, OverlayView.Minimal, "cpu", CoreMax, true), OverlayView.Minimal, "net", null, true);
+        s = PanelTree.Reset(OverlayView.Minimal, s);
+        Assert.Equal(Settings.MinimalRows, s.MinimalRows);
+        Assert.Empty(s.MinimalSensors);
+    }
+
+    [Fact]
+    public void Catalog_survives_saving()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"hwoverlay-{Guid.NewGuid():N}.json");
+        try
+        {
+            Catalog.Save(path, _pc);
+            Snapshot loaded = Catalog.Load(path)!;
+            Assert.Equal(_pc.Devices.Select(d => d.Device), loaded.Devices.Select(d => d.Device));
+            Assert.Equal(_pc.Devices.SelectMany(d => d.Readings), loaded.Devices.SelectMany(d => d.Readings));
+            File.WriteAllText(path, "{ nope");
+            Assert.Null(Catalog.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+        Assert.Null(Catalog.Load(path));
+    }
+}

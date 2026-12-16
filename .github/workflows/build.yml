@@ -1,0 +1,87 @@
+name: Build
+
+# Every push and pull request: build, test and make the installer.
+# A tag such as v1.2.3: the same, then a GitHub release with the installer.
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    # Pinned, not windows-latest: Inno Setup and .NET come with the image.
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+            if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Tag must look like v1.2.3, got '$env:GITHUB_REF_NAME'." }
+          } else {
+            $version = "0.0.$env:GITHUB_RUN_NUMBER"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test
+        run: dotnet test -c Release --logger "console;verbosity=normal"
+
+      - name: Build installer
+        shell: pwsh
+        run: ./tools/build-installer.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HWOverlay-Setup-${{ steps.version.outputs.version }}
+          path: |
+            artifacts/installer/HWOverlay-Setup-*.exe
+            artifacts/installer/HWOverlay-Setup-*.exe.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: HWOverlay-Setup-${{ needs.build.outputs.version }}
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cat > notes.md <<EOF
+          Установщик для Windows 11 x64. .NET устанавливать не нужно, он входит в комплект.
+          Если драйвера PawnIO нет, установщик предложит скачать его с официальной страницы проекта.
+
+          SHA-256: \`$(cut -d' ' -f1 HWOverlay-Setup-$VERSION.exe.sha256)\`
+
+          Установщик не подписан, поэтому Windows SmartScreen может показать предупреждение.
+          EOF
+          gh release create "$GITHUB_REF_NAME" \
+            "HWOverlay-Setup-$VERSION.exe" "HWOverlay-Setup-$VERSION.exe.sha256" \
+            --repo "$GITHUB_REPOSITORY" --title "HWOverlay $VERSION" \
+            --notes-file notes.md --generate-notes --verify-tag

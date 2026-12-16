@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>HWOverlay</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <!-- The app runs as administrator: environment variables of the user must not inject code into it. -->
+    <StartupHookSupport>false</StartupHookSupport>
+    <AppHostDotNetSearch>Global</AppHostDotNetSearch>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
+    <ProjectReference Include="../HWOverlay.Core/HWOverlay.Core.csproj" />
+    <ProjectReference Include="../HWOverlay.Sensors/HWOverlay.Sensors.csproj" />
+    <!-- Built together but not referenced: a reference would load Windows Forms into the overlay. -->
+    <ProjectReference Include="../HWOverlay.Settings/HWOverlay.Settings.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HWOverlay.App.Tests" />
+  </ItemGroup>
+
+  <Target Name="FindSettingsWindow">
+    <ItemGroup>
+      <SettingsWindowFile Include="../HWOverlay.Settings/bin/$(Configuration)/$(TargetFramework)/HWOverlay.Settings.*" Exclude="**/*.pdb" />
+    </ItemGroup>
+  </Target>
+  <!-- The installer publishes the settings window on its own, self-contained: -p:CopySettingsWindow=false. -->
+  <Target Name="CopySettingsWindow" AfterTargets="Build" DependsOnTargets="FindSettingsWindow" Condition="'$(CopySettingsWindow)' != 'false'">
+    <Copy SourceFiles="@(SettingsWindowFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishSettingsWindow" AfterTargets="Publish" DependsOnTargets="FindSettingsWindow" Condition="'$(CopySettingsWindow)' != 'false'">
+    <Copy SourceFiles="@(SettingsWindowFile)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

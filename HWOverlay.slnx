@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HWOverlay.App/HWOverlay.App.csproj" />
+    <Project Path="src/HWOverlay.Core/HWOverlay.Core.csproj" />
+    <Project Path="src/HWOverlay.Probe/HWOverlay.Probe.csproj" />
+    <Project Path="src/HWOverlay.Sensors/HWOverlay.Sensors.csproj" />
+    <Project Path="src/HWOverlay.Settings/HWOverlay.Settings.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/HWOverlay.App.Tests/HWOverlay.App.Tests.csproj" />
+    <Project Path="tests/HWOverlay.Core.Tests/HWOverlay.Core.Tests.csproj" />
+  </Folder>
+</Solution>
