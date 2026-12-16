@@ -35,5 +35,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed.' }
 
 $setup = Join-Path $Output "HWOverlay-Setup-$Version.exe"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -Path "$setup.sha256" -Value "$hash  HWOverlay-Setup-$Version.exe" -Encoding ascii
+# One line with a Unix line ending, so that "sha256sum -c" on any system can check it.
+[IO.File]::WriteAllText("$setup.sha256", "$hash  HWOverlay-Setup-$Version.exe`n", [Text.Encoding]::ASCII)
 '{0}  {1:N1} MB  SHA-256 {2}' -f $setup, ((Get-Item $setup).Length / 1MB), $hash
