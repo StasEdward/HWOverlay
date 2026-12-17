@@ -4,30 +4,40 @@ using HWOverlay.Core.Views;
 
 namespace HWOverlay.App.Rendering;
 
-/// <summary>The "beautiful" view: a column of cards. Sizes are those of mockup B, which was drawn at half size.</summary>
+/// <summary>The "beautiful" view: cards in one column or side by side. Sizes are those of mockup B, which was drawn at half size.</summary>
 internal static class CardsRenderer
 {
     private const float Width = 600, GraphCardHeight = 308, Gap = 20, Radius = 32, Padding = 36, Right = Width - Padding;
     private const float RowHeight = 68, ListPadding = 18, ExtraHeight = 46, ExtraPadding = 14;
     private const float LineTop = 188, LineWidth = Right - Padding, LineHeight = 92;
 
-    public static SizeD Measure(IReadOnlyList<Card> cards) => new(Width, cards.Sum(Height) + Gap * Math.Max(0, cards.Count - 1));
+    /// <param name="columns">Cards side by side; 1 is a single column.</param>
+    public static SizeD Measure(IReadOnlyList<Card> cards, int columns = 1) => CardGrid.Place(Sizes(cards), columns, Gap).Size;
 
-    public static void Draw(Painter p, IReadOnlyList<Card> cards, double opacity, CardColors colors)
+    /// <summary>The number of columns that fits a width at scale 1.</summary>
+    public static int ColumnsForWidth(IReadOnlyList<Card> cards, double width) => CardGrid.ColumnsForWidth(width, Width, Gap, cards.Count);
+
+    /// <summary>The number of columns that fits a height at scale 1.</summary>
+    public static int ColumnsForHeight(IReadOnlyList<Card> cards, double height) => CardGrid.ColumnsForHeight(Sizes(cards), height, Gap);
+
+    public static void Draw(Painter p, IReadOnlyList<Card> cards, int columns, double opacity, CardColors colors)
     {
-        float y = 0;
-        foreach (Card card in cards)
+        IReadOnlyList<PointD> places = CardGrid.Place(Sizes(cards), columns, Gap).At;
+        for (int i = 0; i < cards.Count; i++)
         {
-            p.FillRounded(0, y, Width, Height(card), Radius, Theme.Backdrop(opacity));
-            if (card is GraphCard graph)
-                DrawGraph(p, graph, y, colors);
-            else if (card is ConnectorCard connector)
-                DrawConnector(p, connector, y, colors);
-            else if (card is ListCard list)
-                DrawList(p, list, y, colors);
-            y += Height(card) + Gap;
+            p.Offset(places[i].X, places[i].Y);
+            p.FillRounded(0, 0, Width, Height(cards[i]), Radius, Theme.Backdrop(opacity));
+            if (cards[i] is GraphCard graph)
+                DrawGraph(p, graph, 0, colors);
+            else if (cards[i] is ConnectorCard connector)
+                DrawConnector(p, connector, 0, colors);
+            else if (cards[i] is ListCard list)
+                DrawList(p, list, 0, colors);
         }
+        p.Offset(0, 0);
     }
+
+    private static SizeD[] Sizes(IReadOnlyList<Card> cards) => [.. cards.Select(c => new SizeD(Width, Height(c)))];
 
     private static float Height(Card card) => card switch
     {

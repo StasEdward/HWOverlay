@@ -20,11 +20,16 @@ internal sealed class Painter(Graphics graphics, ID2D1RenderTarget target) : IDi
 
     public void Begin()
     {
-        target.Transform = Matrix3x2.Identity;
+        target.Transform = _scale = Matrix3x2.Identity;
         target.Clear(new Color4(0, 0, 0, 0));
     }
 
-    public void Scale(double scale) => target.Transform = Matrix3x2.CreateScale((float)scale);
+    private Matrix3x2 _scale = Matrix3x2.Identity;
+
+    public void Scale(double scale) => target.Transform = _scale = Matrix3x2.CreateScale((float)scale);
+
+    /// <summary>Moves what is drawn next by this much, before the scale.</summary>
+    public void Offset(double x, double y) => target.Transform = Matrix3x2.CreateTranslation((float)x, (float)y) * _scale;
 
     public void FillRounded(float x, float y, float width, float height, float radius, Color4 color)
         => target.FillRoundedRectangle(new RoundedRectangle(new RectangleF(x, y, width, height), radius, radius), Brush(color));

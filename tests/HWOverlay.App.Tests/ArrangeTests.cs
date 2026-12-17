@@ -9,7 +9,7 @@ namespace HWOverlay.App.Tests;
 public sealed class ArrangeTests : IDisposable
 {
     private const uint HitTest = 0x84, EnterSizeMove = 0x231, Sizing = 0x214, ExitSizeMove = 0x232;
-    private const int EdgeRight = 2, EdgeTopLeft = 4;
+    private const int EdgeRight = 2, EdgeTopLeft = 4, EdgeBottom = 6, EdgeBottomRight = 8;
     private const int HitRight = 11, HitBottomRight = 17, HitCaption = 2;
 
     private readonly string _folder = Directory.CreateTempSubdirectory("hwoverlay-app-").FullName;
@@ -96,13 +96,13 @@ public sealed class ArrangeTests : IDisposable
     }
 
     [Fact]
-    public void Dragging_the_edge_scales_the_panel_and_saves_its_place_and_size()
+    public void Dragging_the_corner_scales_the_panel_and_saves_its_place_and_size()
     {
         _app.Execute("arrange");
         OverlayWindow cards = Window(OverlayView.Cards);
         RectD before = Place(cards);
 
-        DragEdge(cards, EdgeRight, before with { X = before.X, Width = before.Width * 1.25 });
+        DragEdge(cards, EdgeBottomRight, before with { Width = before.Width * 1.25, Height = before.Height * 1.25 });
 
         RectD after = Place(cards);
         Assert.Equal(before.Width * 1.25, after.Width, 2.0);
@@ -112,6 +112,36 @@ public sealed class ArrangeTests : IDisposable
         Assert.NotNull(saved.Monitor);
         Assert.NotNull(saved.X);
         Assert.NotNull(saved.Y);
+    }
+
+    [Fact]
+    public void Dragging_a_side_puts_the_cards_side_by_side_and_keeps_their_size()
+    {
+        _app.Execute("arrange");
+        OverlayWindow cards = Window(OverlayView.Cards);
+        RectD before = Place(cards);
+
+        RectD wide = DragEdge(cards, EdgeRight, before with { Width = before.Width * 2 });
+
+        Assert.Equal(before.Width * 2 + 20 * 0.6, wide.Width, 3.0);
+        Assert.True(wide.Height < before.Height, $"{wide.Height} should be lower than {before.Height}");
+        Assert.Equal((before.X, before.Y), (wide.X, wide.Y));
+        ViewSettings saved = new SettingsStoreReader(Path.Combine(_folder, "settings.json")).Cards;
+        Assert.Equal((2, 0.6), (saved.Columns, saved.Scale));
+
+        RectD tall = DragEdge(cards, EdgeBottom, wide with { Height = before.Height });
+        Assert.Equal(before.Width, tall.Width, 1.0);
+        Assert.Equal(before.Height, tall.Height, 1.0);
+        Assert.Equal(1, new SettingsStoreReader(Path.Combine(_folder, "settings.json")).Cards.Columns);
+    }
+
+    [Fact]
+    public void Saved_columns_lay_the_cards_out_at_start()
+    {
+        RectD one = Place(Window(OverlayView.Cards));
+        Restart("""{ "scale": 0.6, "columns": 3 }""", "{}");
+        RectD three = Place(Window(OverlayView.Cards));
+        Assert.True(three.Width > one.Width * 2.5 && three.Height < one.Height, $"{three} should be a row, not like {one}");
     }
 
     [Fact]
