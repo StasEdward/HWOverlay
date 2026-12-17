@@ -29,7 +29,7 @@ public class CardsViewTests
         Assert.Equal(("CPU temperature, last 60 s", Accent.Blue, "38°C", "3%", "17 W"),
             (cpu.Title, cpu.Accent, cpu.Main.Text, cpu.Load!.Text, cpu.Power!.Text));
         GraphCard gpu = Assert.IsType<GraphCard>(cards[1]);
-        Assert.Equal(("GPU temperature, last 60 s", Accent.Teal, "41°C"), (gpu.Title, gpu.Accent, gpu.Main.Text));
+        Assert.Equal(("GTX 1650 temperature, last 60 s", Accent.Teal, "41°C"), (gpu.Title, gpu.Accent, gpu.Main.Text));
         ListCard list = Assert.IsType<ListCard>(cards[2]);
         Assert.Equal(
         [
@@ -102,10 +102,10 @@ public class CardsViewTests
     [Fact]
     public void Igpu_card_appears_only_when_listed()
     {
-        Assert.DoesNotContain(_sut.Build(Fixture.Snapshot(), Settings, default).OfType<GraphCard>(), c => c.Title.StartsWith("iGPU"));
+        Assert.DoesNotContain(_sut.Build(Fixture.Snapshot(), Settings, default).OfType<GraphCard>(), c => c.Title.StartsWith("UHD"));
         AppSettings with = Settings with { CardsItems = ["igpu", "cpu"] };
         GraphCard igpu = Assert.IsType<GraphCard>(new CardsView().Build(Fixture.Snapshot(), with, default)[0]);
-        Assert.Equal(("iGPU load, last 60 s", Accent.Neutral), (igpu.Title, igpu.Accent));
+        Assert.Equal(("UHD 770 load, last 60 s", Accent.Neutral), (igpu.Title, igpu.Accent));
     }
 
     [Fact]

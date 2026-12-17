@@ -17,10 +17,10 @@ public static class PanelTree
     private const string NoData = "no data";
 
     public static IReadOnlyList<PanelNode> Build(OverlayView view, Snapshot s, AppSettings settings)
-        => view == OverlayView.Full ? BuildFull(s, settings) : [.. Panel.Categories(view).Select(c => BuildCategory(view, c, s, settings))];
+        => view == OverlayView.Full ? BuildFull(s, settings) : [.. Panel.Categories(view, s).Select(c => BuildCategory(view, c, s, settings))];
 
     public static AppSettings Set(OverlayView view, Snapshot s, AppSettings settings, PanelNode node, bool on)
-        => view == OverlayView.Full ? SetFull(s, settings, node, on) : SetCategory(view, s, settings, node, on);
+        => view == OverlayView.Full ? SetFull(s, settings, node, on) : SetCategory(view, s, ToIds(view, s, settings), node, on);
 
     /// <summary>Returns the default content of a panel. Its place and size stay.</summary>
     public static AppSettings Reset(OverlayView view, AppSettings settings) => view switch
@@ -34,7 +34,7 @@ public static class PanelTree
 
     private static PanelNode BuildCategory(OverlayView view, Category c, Snapshot s, AppSettings settings)
     {
-        bool on = IsOn(view, c.Key, settings);
+        bool on = IsOn(view, c.Key, settings, s);
         string? graph = view == OverlayView.Cards ? Panel.Graph(c, settings) : null;
         // The graph is drawn even when it is not in the choice, so it shows checked.
         HashSet<string> selected = on ? [.. Panel.Selected(view, c, settings, s), .. graph is null ? [] : new[] { graph }] : [];
@@ -65,11 +65,11 @@ public static class PanelTree
 
     private static AppSettings SetCategory(OverlayView view, Snapshot s, AppSettings settings, PanelNode node, bool on)
     {
-        Category category = Panel.Find(view, node.Group)!;
+        Category category = Panel.Find(view, node.Group, s)!;
         if (node is { Item: null, Device: null })
-            return WithRows(view, settings, category.Key, on);
+            return WithRows(view, s, settings, category.Key, on);
 
-        HashSet<string> chosen = IsOn(view, category.Key, settings) ? [.. Panel.Selected(view, category, settings, s)] : [];
+        HashSet<string> chosen = IsOn(view, category.Key, settings, s) ? [.. Panel.Selected(view, category, settings, s)] : [];
         string[] items = node.Item is not null ? [node.Item] : [.. node.Children.Select(n => n.Item!)];
         foreach (string item in items)
         {
@@ -91,7 +91,7 @@ public static class PanelTree
         if (result.Length > 0 && !result.ToHashSet().SetEquals(Panel.Default(category, s)))
             choices[category.Key] = result;
         settings = view == OverlayView.Cards ? settings with { CardsSensors = choices } : settings with { MinimalSensors = choices };
-        return WithRows(view, settings, category.Key, result.Length > 0);
+        return WithRows(view, s, settings, category.Key, result.Length > 0);
     }
 
     /// <summary>
@@ -102,6 +102,7 @@ public static class PanelTree
     {
         if (view != OverlayView.Cards || !node.Graphable || node.Item is null)
             return settings;
+        settings = ToIds(view, s, settings);
         if (settings.CardsGraphs.GetValueOrDefault(node.Group) == node.Item)
             return WithGraph(settings, node.Group, null);
         return WithGraph(SetCategory(view, s, settings, node, true), node.Group, node.Item);
@@ -117,22 +118,52 @@ public static class PanelTree
         return settings with { CardsGraphs = graphs };
     }
 
-    private static bool IsOn(OverlayView view, string category, AppSettings settings)
-        => Panel.Rows(view, settings).Contains(category, StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Replaces the old keys gpu and igpu of a panel by the cards they stand for, with their choice and graph,
+    /// so that a change to one card does not change the others.
+    /// </summary>
+    private static AppSettings ToIds(OverlayView view, Snapshot s, AppSettings settings)
+    {
+        static bool IsLegacy(string key)
+            => key.Equals(Panel.AllCards, StringComparison.OrdinalIgnoreCase) || key.Equals(Panel.AllBuiltIn, StringComparison.OrdinalIgnoreCase);
+
+        bool cards = view == OverlayView.Cards;
+        if (!Panel.Rows(view, settings).Any(IsLegacy) && !Panel.Choices(view, settings).Keys.Any(IsLegacy) && !(cards && settings.CardsGraphs.Keys.Any(IsLegacy)))
+            return settings;
+
+        List<Category> gpus = [.. Panel.Categories(view, s).Where(c => c.Device is not null)];
+        Dictionary<string, T> Spread<T>(Dictionary<string, T> map) where T : class
+        {
+            var result = gpus.Where(c => !map.ContainsKey(c.Key) && Panel.Own(map, c) is not null).ToDictionary(c => c.Key, c => Panel.Own(map, c)!);
+            foreach ((string key, T value) in map.Where(x => !IsLegacy(x.Key)))
+                result[key] = value;
+            return result;
+        }
+
+        string[] rows = Panel.Rows(view, settings, s);
+        Dictionary<string, string[]> choices = Spread(Panel.Choices(view, settings));
+        return cards
+            ? settings with { CardsItems = rows, CardsSensors = choices, CardsGraphs = Spread(settings.CardsGraphs) }
+            : settings with { MinimalRows = rows, MinimalSensors = choices };
+    }
+
+    private static bool IsOn(OverlayView view, string category, AppSettings settings, Snapshot s)
+        => Panel.Rows(view, settings, s).Contains(category, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A category that is turned on goes before the first one that follows it in the tree, so a custom order is kept.</summary>
-    private static AppSettings WithRows(OverlayView view, AppSettings settings, string category, bool on)
+    private static AppSettings WithRows(OverlayView view, Snapshot s, AppSettings settings, string category, bool on)
     {
         List<string> rows = [.. Panel.Rows(view, settings)];
         if (!on)
         {
             rows.RemoveAll(r => r.Equals(category, StringComparison.OrdinalIgnoreCase));
         }
-        else if (!IsOn(view, category, settings))
+        else if (!IsOn(view, category, settings, s))
         {
-            List<string> order = [.. Panel.Categories(view).Select(c => c.Key)];
-            int place = order.IndexOf(category);
-            int before = rows.FindLastIndex(r => order.IndexOf(r.ToLowerInvariant()) is >= 0 and var at && at < place);
+            List<string> order = [.. Panel.Categories(view, s).Select(c => c.Key)];
+            int Place(string key) => order.FindIndex(k => k.Equals(key, StringComparison.OrdinalIgnoreCase));
+            int place = Place(category);
+            int before = rows.FindLastIndex(r => Place(r) is >= 0 and var at && at < place);
             rows.Insert(before + 1, category);
         }
         return view == OverlayView.Cards ? settings with { CardsItems = [.. rows] } : settings with { MinimalRows = [.. rows] };

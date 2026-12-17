@@ -16,7 +16,7 @@ public class KeyMetricsTests
         Assert.Equal(5491.2f, cpu.ClockMHz!.Value, 0.1f);
         Assert.Equal(17.48f, cpu.PowerW!.Value, 0.01f);
 
-        Metrics gpu = KeyMetrics.Gpu(_pc, DeviceKind.GpuDiscrete)!;
+        Metrics gpu = KeyMetrics.Gpu(_pc, "/gpu-nvidia/0")!;
         Assert.Equal((41f, 0f, 300f), (gpu.Temp, gpu.Load, gpu.ClockMHz));
         Assert.Equal(7.575f, gpu.PowerW!.Value, 0.01f);
 
@@ -31,7 +31,7 @@ public class KeyMetricsTests
     [Fact]
     public void Integrated_gpu_has_no_temperature_but_has_load()
     {
-        Metrics igpu = KeyMetrics.Gpu(_pc, DeviceKind.GpuIntegrated)!;
+        Metrics igpu = KeyMetrics.Gpu(_pc, _pc.Devices.Single(d => d.Device.Kind == DeviceKind.GpuIntegrated).Device.Id)!;
         Assert.Null(igpu.Temp);
         Assert.Equal(0, igpu.Load);
     }

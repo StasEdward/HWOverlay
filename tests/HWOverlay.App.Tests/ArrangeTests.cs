@@ -257,7 +257,7 @@ public sealed class ArrangeTests : IDisposable
     {
         public AppSettings WithEverySensor(Snapshot s)
         {
-            foreach (Core.Views.Category c in Core.Views.Panel.Categories(OverlayView.Minimal))
+            foreach (Core.Views.Category c in Core.Views.Panel.Categories(OverlayView.Minimal, s))
             {
                 string[] ids = [.. c.Metrics.Select(m => m.Key), .. Core.Views.Panel.Owned(c.Key, s).Select(x => x.Reading.Id)];
                 settings = settings with

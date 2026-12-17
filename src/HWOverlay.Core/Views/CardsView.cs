@@ -28,9 +28,9 @@ public class CardsView
     {
         var cards = new List<Card>();
         var rows = new List<(string, IReadOnlyList<Cell>)>();
-        foreach (string item in settings.CardsItems)
+        foreach (string item in Panel.Rows(OverlayView.Cards, settings, s))
         {
-            if (Panel.Find(OverlayView.Cards, item) is not { } category)
+            if (Panel.Find(OverlayView.Cards, item, s) is not { } category)
                 continue;
 
             IReadOnlyList<string> selected = Panel.Selected(OverlayView.Cards, category, settings, s);
@@ -38,17 +38,19 @@ public class CardsView
             List<(string, IReadOnlyList<Cell>)> sensors = [.. Panel.Sensors(category, [.. selected.Where(i => i != mark)], s, settings)
                 .Select(x => (x.Name, (IReadOnlyList<Cell>)[x.Value]))];
             bool ready = selected.Any(i => !Panel.IsSensor(i));
-            switch (category.Key)
+            if (category.Key == "cpu" && s.Devices.FirstOrDefault(d => d.Device.Kind == DeviceKind.Cpu) is { } cpu)
             {
-                case "cpu":
-                    AddProcessor(cards, rows, category, Accent.Blue, DeviceKind.Cpu, KeyMetrics.Cpu(s), selected, mark, sensors, s, settings, now);
-                    continue;
-                case "gpu":
-                    AddProcessor(cards, rows, category, Accent.Teal, DeviceKind.GpuDiscrete, KeyMetrics.Gpu(s, DeviceKind.GpuDiscrete), selected, mark, sensors, s, settings, now);
-                    continue;
-                case "igpu":
-                    AddProcessor(cards, rows, category, Accent.Neutral, DeviceKind.GpuIntegrated, KeyMetrics.Gpu(s, DeviceKind.GpuIntegrated), selected, mark, sensors, s, settings, now);
-                    continue;
+                AddProcessor(cards, rows, category, Accent.Blue, cpu, "cpu", KeyMetrics.Cpu(s), selected, mark, sensors, s, settings, now);
+                continue;
+            }
+            if (category.Device is { } id)
+            {
+                if (s.Devices.FirstOrDefault(d => d.Device.Id == id) is { } gpu)
+                {
+                    Accent accent = gpu.Device.Kind == DeviceKind.GpuIntegrated ? Accent.Neutral : Accent.Teal;
+                    AddProcessor(cards, rows, category, accent, gpu, "gpu", KeyMetrics.Gpu(s, id), selected, mark, sensors, s, settings, now);
+                }
+                continue;
             }
 
             if (mark is not null && Panel.Sensor(category, mark, s, settings) is { } marked)
@@ -97,15 +99,14 @@ public class CardsView
         return (low, high);
     }
 
-    private void AddProcessor(List<Card> cards, List<(string, IReadOnlyList<Cell>)> rows, Category category, Accent accent, DeviceKind kind, Metrics? m,
+    private void AddProcessor(List<Card> cards, List<(string, IReadOnlyList<Cell>)> rows, Category category, Accent accent, DeviceSnapshot device, string limitKey, Metrics? m,
         IReadOnlyList<string> selected, string? mark, List<(string, IReadOnlyList<Cell>)> sensors, Snapshot s, AppSettings settings, DateTimeOffset now)
     {
         if (m is null)
             return;
 
         string name = category.Label;
-        DeviceSnapshot device = s.Devices.First(d => d.Device.Kind == kind);
-        Threshold? limit = settings.Thresholds.GetValueOrDefault(kind == DeviceKind.Cpu ? "cpu" : "gpu");
+        Threshold? limit = settings.Thresholds.GetValueOrDefault(limitKey);
         Graphed? Value(string key) => FromMetric(key, m, name, device, limit);
         bool On(string key) => selected.Contains(key);
 
