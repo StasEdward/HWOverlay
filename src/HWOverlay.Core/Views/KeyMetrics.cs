@@ -14,11 +14,13 @@ public static class KeyMetrics
         if (Find(s, d => d.Kind == DeviceKind.Cpu) is not { } cpu)
             return null;
         List<float> clocks = [.. cpu.Readings.Where(r => r.Quantity == Quantity.Clock && r.Name != "Bus Speed").Select(r => r.Value)];
+        // Intel calls the whole chip "CPU Package"; Ryzen calls its temperature Tctl/Tdie and its power "Package".
         return new Metrics(
-            Value(cpu, Quantity.Temperature, "CPU Package"),
+            Value(cpu, Quantity.Temperature, "CPU Package") ?? Value(cpu, Quantity.Temperature, "Core (Tctl/Tdie)")
+                ?? Value(cpu, Quantity.Temperature, "Core (Tctl)") ?? Value(cpu, Quantity.Temperature, "Core (Tdie)"),
             Value(cpu, Quantity.Load, "CPU Total"),
             clocks.Count > 0 ? clocks.Max() : null,
-            Value(cpu, Quantity.Power, "CPU Package"));
+            Value(cpu, Quantity.Power, "CPU Package") ?? Value(cpu, Quantity.Power, "Package"));
     }
 
     public static Metrics? Gpu(Snapshot s, string deviceId)
