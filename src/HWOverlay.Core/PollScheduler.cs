@@ -1,3 +1,5 @@
+using HWOverlay.Core.Views;
+
 namespace HWOverlay.Core;
 
 public record PollPeriods(TimeSpan Fast, TimeSpan Board, TimeSpan Storage)
@@ -13,6 +15,10 @@ public class PollScheduler(ISensorSource source, IDiskActivity disks, SensorNorm
     private static readonly TimeSpan MinRateGapLimit = TimeSpan.FromSeconds(5);
 
     private readonly Dictionary<string, State> _states = [];
+    private DeviceInfo[] _devices = [];
+    private Demand? _demand;
+    private readonly HashSet<string> _rateDevices = [];
+    private TimeSpan _tickStart;
     private readonly long _start = time.GetTimestamp();
 
     public event Action<string, Exception>? DeviceFailed;
@@ -36,8 +42,18 @@ public class PollScheduler(ISensorSource source, IDiskActivity disks, SensorNorm
             {
                 State state = StateOf(device);
                 next = Min(next, state.Due);
-                if (device.DriveNumber is not null)
+                if (NeedsRates(device))
                     next = Min(next, state.CounterDue);
+            }
+            // Defer nearby deadlines to one wake-up, without reading a device early.
+            TimeSpan limit = next + Min(Periods.Fast / 10, TimeSpan.FromMilliseconds(60));
+            foreach (DeviceInfo device in Visible())
+            {
+                State state = StateOf(device);
+                if (state.Due > next && state.Due <= limit)
+                    next = state.Due;
+                if (NeedsRates(device) && state.CounterDue > next && state.CounterDue <= limit)
+                    next = state.CounterDue;
             }
             return next > now ? next - now : TimeSpan.Zero;
         }
@@ -48,20 +64,89 @@ public class PollScheduler(ISensorSource source, IDiskActivity disks, SensorNorm
     // A longer gap means a pause, and an average over it would be misleading.
     private TimeSpan MaxRateGap => Periods.Fast * 2 > MinRateGapLimit ? Periods.Fast * 2 : MinRateGapLimit;
 
-    public Snapshot Tick()
+    private bool NeedsRates(DeviceInfo device) =>
+        device.DriveNumber is not null && (_demand is null || _rateDevices.Contains(device.Id));
+
+    private void Refresh(Demand? demand)
     {
-        source.Refresh();
+        bool storage = demand is null || demand.Everything ||
+            demand.Items.Any(i => i.Equals("disks", StringComparison.OrdinalIgnoreCase) ||
+                i.Equals("ssd", StringComparison.OrdinalIgnoreCase) || i.Equals("hdd", StringComparison.OrdinalIgnoreCase));
+        source.Refresh(storage);
+        var devices = source.Devices;
+        bool changed = !_devices.SequenceEqual(devices);
+        if (!changed && ReferenceEquals(demand, _demand))
+            return;
+
+        if (changed)
+        {
+            foreach (DeviceInfo old in _devices)
+                if (!devices.Contains(old))
+                    _states.Remove(old.Id);
+            _devices = [.. devices];
+        }
+
+        _demand = demand;
+        _rateDevices.Clear();
+        if (demand is null)
+            return; // Probe sets VisibleDevices directly.
+
+        HashSet<string> visible = [.. KeyMetrics.RequiredDevices(devices, demand.Items, demand.Sensors)];
+        foreach (DeviceInfo device in devices)
+        {
+            string id = device.Id;
+            bool full = demand.Everything && !demand.Hidden.Contains(id);
+            if (full)
+                visible.Add(id);
+            if (device.Kind == DeviceKind.GpuDiscrete && visible.Contains(id))
+            {
+                State gpu = StateOf(device);
+                GpuMetrics metrics = full ? GpuMetrics.AllSensors : demand.GpuSelection?.Invoke(device) ?? GpuMetrics.AllSensors;
+                // Never reuse a partial reading for the settings catalog or a newly enabled sensor.
+                if (gpu.Metrics != metrics && gpu.Failures == 0)
+                    gpu.Due = TimeSpan.Zero;
+                gpu.Metrics = metrics;
+            }
+            if (device.DriveNumber is null)
+                continue;
+
+            bool showRates = full && !(demand.Hidden.Contains(id + "/rate/read") &&
+                demand.Hidden.Contains(id + "/rate/write") && demand.Hidden.Contains(id + "/rate/activity"));
+            if (showRates || demand.Sensors.Any(s => s.StartsWith(id + "/rate/", StringComparison.Ordinal)))
+                _rateDevices.Add(id);
+            else if (_states.TryGetValue(id, out State? state))
+            {
+                state.Sample = null;
+                state.CounterDue = TimeSpan.Zero;
+                state.Rates = [];
+                state.Cached = null;
+            }
+        }
+        VisibleDevices = visible;
+    }
+
+    public Snapshot Tick(Demand? demand = null)
+    {
+        Refresh(demand);
+        _tickStart = Now;
         var result = new List<DeviceSnapshot>();
         bool driver = source.DriverAvailable;
-        foreach (DeviceInfo device in Visible().ToList())
+        foreach (DeviceInfo device in Visible())
         {
             State state = StateOf(device);
-            if (device.DriveNumber is { } drive && state.CounterDue <= Now)
+            if (device.DriveNumber is { } drive && NeedsRates(device) && state.CounterDue <= Now)
+            {
                 UpdateRates(device, drive, state);
+                state.Cached = null;
+            }
             if (state.Due <= Now)
+            {
                 Poll(device, state, driver);
+                state.Cached = null;
+            }
             if (state.Failures == 0)
-                result.Add(new DeviceSnapshot(device, [.. state.Readings, .. state.Rates], state.ReadAt, state.Stale));
+                result.Add(state.Cached ??= new DeviceSnapshot(device,
+                    state.Rates.Count == 0 ? state.Readings : [.. state.Readings, .. state.Rates], state.ReadAt, state.Stale));
         }
         return new Snapshot(result, driver);
     }
@@ -78,7 +163,11 @@ public class PollScheduler(ISensorSource source, IDiskActivity disks, SensorNorm
 
         try
         {
-            state.Readings = normalizer.Normalize(device, source.Read(device.Id), driver);
+            var readings = _demand is not null && device.Kind == DeviceKind.GpuDiscrete &&
+                state.Metrics != GpuMetrics.None && !state.Metrics.HasFlag(GpuMetrics.AllSensors)
+                ? source.ReadGpu(device.Id, state.Metrics)
+                : source.Read(device.Id);
+            state.Readings = normalizer.Normalize(device, readings, driver);
             state.ReadAt = time.GetUtcNow();
             state.Stale = false;
             state.Failures = 0;
@@ -142,7 +231,20 @@ public class PollScheduler(ISensorSource source, IDiskActivity disks, SensorNorm
     private TimeSpan NextDue(TimeSpan due, TimeSpan period)
     {
         TimeSpan now = Now;
-        return due + period > now ? due + period : now + period;
+        // A late poll (or a newly visible device) must not create a separate
+        // timer for every read completion. Use one deadline for the whole batch.
+        if (due + period > now)
+            return due + period;
+        TimeSpan next = _tickStart + period;
+        if (period == Periods.Fast)
+        {
+            // Join the existing fast cadence after switching panels. Avoid a second
+            // read immediately after the first if the next boundary is very close.
+            next -= TimeSpan.FromTicks(_tickStart.Ticks % period.Ticks);
+            if (next - _tickStart < period / 2)
+                next += period;
+        }
+        return next > now ? next : now + period;
     }
 
     private IEnumerable<DeviceInfo> Visible() => source.Devices.Where(d => VisibleDevices.Contains(d.Id));
@@ -158,6 +260,8 @@ public class PollScheduler(ISensorSource source, IDiskActivity disks, SensorNorm
 
     private sealed class State
     {
+        public GpuMetrics Metrics = GpuMetrics.AllSensors;
+        public DeviceSnapshot? Cached;
         public IReadOnlyList<SensorReading> Readings = [];
         public IReadOnlyList<SensorReading> Rates = [];
         public DateTimeOffset ReadAt;

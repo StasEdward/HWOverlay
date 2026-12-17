@@ -64,6 +64,7 @@ internal sealed class OverlayWindow(Graphics graphics) : NativeWindow(BaseStyle 
             return;
         Native.ShowWindow(Handle, Native.SwHide);
         Visible = false;
+        _surface.ReleaseResources();
     }
 
     public override void Dispose()

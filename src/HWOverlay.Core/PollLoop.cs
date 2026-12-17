@@ -1,5 +1,3 @@
-using HWOverlay.Core.Views;
-
 namespace HWOverlay.Core;
 
 /// <param name="Items">Rows the visible views show, as named in the settings.</param>
@@ -13,6 +11,9 @@ public sealed record Demand(IReadOnlyList<string> Items, bool Everything)
 
     /// <summary>Devices the full view does not show.</summary>
     public IReadOnlySet<string> Hidden { get; init; } = new HashSet<string>();
+
+    /// <summary>Resolved on the polling thread when devices or visible panels change.</summary>
+    public Func<DeviceInfo, GpuMetrics>? GpuSelection { get; init; }
 
     public bool IsEmpty => !Everything && Items.Count == 0;
 }
@@ -31,6 +32,7 @@ public sealed class PollLoop : IDisposable
     private volatile Demand _demand = Demand.Nothing;
     private volatile PollPeriods _periods = PollPeriods.Default;
     private volatile bool _stop;
+    private bool _finished;
 
     public PollLoop(Func<ISensorSource> open, IDiskActivity disks, SensorNormalizer normalizer)
     {
@@ -53,16 +55,28 @@ public sealed class PollLoop : IDisposable
 
     public void Configure(Demand demand, PollPeriods periods)
     {
-        _demand = demand;
-        _periods = periods;
-        _wake.Set();
+        lock (_wake)
+        {
+            if (_stop || _finished)
+                return;
+            _demand = demand;
+            _periods = periods;
+            _wake.Set();
+        }
     }
 
     public void Dispose()
     {
-        _stop = true;
-        _wake.Set();
-        if (_thread.IsAlive)
+        lock (_wake)
+        {
+            if (_stop || _finished)
+                return;
+            _stop = true;
+            _wake.Set();
+            if (!_thread.IsAlive)
+                _wake.Dispose();
+        }
+        if (_thread.IsAlive && Thread.CurrentThread != _thread)
             _thread.Join(TimeSpan.FromSeconds(5));
     }
 
@@ -85,13 +99,12 @@ public sealed class PollLoop : IDisposable
                 try
                 {
                     scheduler.Periods = _periods;
-                    HashSet<string> visible = [.. KeyMetrics.RequiredDevices(source.Devices, demand.Items, demand.Sensors)];
-                    if (demand.Everything)
-                        visible.UnionWith(source.Devices.Select(d => d.Id).Where(id => !demand.Hidden.Contains(id)));
-                    scheduler.VisibleDevices = visible;
-                    Updated?.Invoke(scheduler.Tick(), demand);
+                    Snapshot snapshot = scheduler.Tick(demand);
+                    Updated?.Invoke(snapshot, demand);
                     failures = 0;
-                    _wake.WaitOne(scheduler.NextDelay ?? Recheck);
+                    // WaitOne truncates fractional milliseconds. Round up to avoid polling before the deadline.
+                    TimeSpan delay = scheduler.NextDelay ?? Recheck;
+                    _wake.WaitOne((int)Math.Ceiling(delay.TotalMilliseconds));
                 }
                 catch (Exception e)
                 {
@@ -105,6 +118,15 @@ public sealed class PollLoop : IDisposable
         catch (Exception e)
         {
             OpenFailed?.Invoke(e);
+        }
+        finally
+        {
+            // The device read may outlive Dispose's join timeout.
+            lock (_wake)
+            {
+                _finished = true;
+                _wake.Dispose();
+            }
         }
     }
 }

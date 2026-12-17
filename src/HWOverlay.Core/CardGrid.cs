@@ -14,10 +14,14 @@ public static class CardGrid
         double y = 0;
         for (int line = 0; line * columns < items.Count; line++)
         {
-            IReadOnlyList<SizeD> row = [.. items.Skip(line * columns).Take(columns)];
-            for (int i = 0; i < row.Count; i++)
+            double height = 0;
+            int start = line * columns;
+            for (int i = 0; i < columns && start + i < items.Count; i++)
+            {
                 at.Add(new PointD(i * (width + gap), y));
-            y += row.Max(r => r.Height) + gap;
+                height = Math.Max(height, items[start + i].Height);
+            }
+            y += height + gap;
         }
         return (at, new SizeD(columns * width + (columns - 1) * gap, y - gap));
     }

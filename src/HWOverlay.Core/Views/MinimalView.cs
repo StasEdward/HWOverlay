@@ -12,11 +12,8 @@ public static class MinimalView
     public static IReadOnlyList<MinimalRow> Build(Snapshot s, AppSettings settings)
     {
         var rows = new List<MinimalRow>();
-        foreach (string item in Panel.Rows(OverlayView.Minimal, settings, s))
+        foreach (Category category in Panel.VisibleCategories(OverlayView.Minimal, settings, s))
         {
-            if (Panel.Find(OverlayView.Minimal, item, s) is not { } category)
-                continue;
-
             string label = category.Label;
             IReadOnlyList<string> selected = Panel.Selected(OverlayView.Minimal, category, settings, s);
             IReadOnlyList<Cell> cells = Ready(category, selected, s, settings);

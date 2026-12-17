@@ -12,6 +12,48 @@ public class PanelTests
     private static readonly AppSettings Settings = AppSettings.Default;
     private string UhdId => _pc.Devices.Single(d => d.Device.Kind == DeviceKind.GpuIntegrated).Device.Id;
 
+    [Fact]
+    public void Gpu_selection_combines_visible_panels_and_includes_graph()
+    {
+        var gpu = _pc.Devices.Single(d => d.Device.Id == Gtx).Device;
+        var settings = Settings with
+        {
+            MinimalRows = ["gpu"],
+            MinimalSensors = new() { ["gpu"] = ["temp"] },
+            CardsItems = [Gtx, "connector"],
+            CardsSensors = new() { [Gtx] = ["power"] },
+            CardsGraphs = new() { [Gtx] = "clock" },
+        };
+        Assert.Equal(GpuMetrics.Temperature, Panel.RequestedGpu(gpu, settings, true, false));
+        Assert.Equal(GpuMetrics.Temperature | GpuMetrics.Power | GpuMetrics.Clock | GpuMetrics.Connector,
+            Panel.RequestedGpu(gpu, settings, true, true));
+        Assert.Equal(GpuMetrics.None, Panel.RequestedGpu(gpu, settings, false, false));
+    }
+
+    [Fact]
+    public void Default_cards_skip_clock_but_minimal_requests_it()
+    {
+        var gpu = _pc.Devices.Single(d => d.Device.Id == Gtx).Device;
+        var cards = GpuMetrics.Temperature | GpuMetrics.Load | GpuMetrics.Power | GpuMetrics.Connector;
+        Assert.Equal(cards, Panel.RequestedGpu(gpu, Settings, false, true));
+        Assert.Equal(cards | GpuMetrics.Clock, Panel.RequestedGpu(gpu, Settings, true, false));
+    }
+
+    [Fact]
+    public void Custom_sensor_or_graph_requires_full_read_only_for_its_gpu()
+    {
+        var gpu = _pc.Devices.Single(d => d.Device.Id == Gtx).Device;
+        var other = gpu with { Id = "/gpu-nvidia/1" };
+        var settings = Settings with
+        {
+            MinimalSensors = new() { [Gtx] = [HotSpot] },
+            CardsGraphs = new() { [Gtx] = HotSpot },
+        };
+        Assert.True(Panel.RequestedGpu(gpu, settings, true, false).HasFlag(GpuMetrics.AllSensors));
+        Assert.True(Panel.RequestedGpu(gpu, settings, false, true).HasFlag(GpuMetrics.AllSensors));
+        Assert.False(Panel.RequestedGpu(other, settings, true, true).HasFlag(GpuMetrics.AllSensors));
+    }
+
     private IReadOnlyList<PanelNode> Tree(OverlayView view, AppSettings? s = null) => PanelTree.Build(view, _pc, s ?? Settings);
 
     private static IEnumerable<PanelNode> Flat(IEnumerable<PanelNode> nodes) => nodes.SelectMany(n => Flat(n.Children).Prepend(n));

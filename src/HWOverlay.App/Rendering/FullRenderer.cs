@@ -31,7 +31,42 @@ internal static class FullRenderer
     public static void Draw(Painter p, FullPage page, SizeD size, double opacity)
     {
         p.FillRounded(0, 0, (float)size.Width, (float)size.Height, 12, Theme.Backdrop(opacity));
-        int chars = (int)(ColumnWidth / CharWidth);
+        p.FullLabels(page);
+        for (int c = 0; c < page.Columns.Count; c++)
+        {
+            float right = Padding + c * (ColumnWidth + ColumnGap) + ColumnWidth;
+            for (int r = 0; r < page.Columns[c].Count; r++)
+                if (page.Columns[c][r].Value is { } cell)
+                    p.Text(cell.Text, right, Padding + r * LineHeight + 14, Theme.Mono, FontSize, Theme.Of(cell.Severity), alignRight: true);
+        }
+        if (page.PageCount > 1)
+            p.Text($"page {page.Page + 1} of {page.PageCount}", (float)size.Width - Padding, (float)size.Height - Padding,
+                Theme.Mono, FontSize, Theme.Secondary, alignRight: true);
+    }
+
+    private static int Available(FullLine line) => (int)(ColumnWidth / CharWidth) - (line.Value is null ? 0 : line.Value.Text.Length + 2);
+
+    public static bool SameLabels(FullPage a, FullPage b)
+    {
+        if (a.Columns.Count != b.Columns.Count)
+            return false;
+        for (int c = 0; c < a.Columns.Count; c++)
+        {
+            if (a.Columns[c].Count != b.Columns[c].Count)
+                return false;
+            for (int r = 0; r < a.Columns[c].Count; r++)
+            {
+                FullLine x = a.Columns[c][r], y = b.Columns[c][r];
+                if (x.Text != y.Text || x.IsHeader != y.IsHeader ||
+                    Math.Min(Available(x), x.Text.Length) != Math.Min(Available(y), y.Text.Length))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    public static void DrawLabels(Painter p, FullPage page)
+    {
         for (int c = 0; c < page.Columns.Count; c++)
         {
             float x = Padding + c * (ColumnWidth + ColumnGap);
@@ -39,18 +74,10 @@ internal static class FullRenderer
             {
                 FullLine line = page.Columns[c][r];
                 float baseline = Padding + r * LineHeight + 14;
-                if (line.Value is null)
-                {
-                    p.Text(Shorten(line.Text, chars), x, baseline, Theme.Mono, FontSize, Theme.Highlight, bold: true);
-                    continue;
-                }
-                p.Text(Shorten(line.Text, chars - line.Value.Text.Length - 2), x, baseline, Theme.Mono, FontSize, Theme.Secondary);
-                p.Text(line.Value.Text, x + ColumnWidth, baseline, Theme.Mono, FontSize, Theme.Of(line.Value.Severity), alignRight: true);
+                p.Text(Shorten(line.Text, Available(line)), x, baseline, Theme.Mono, FontSize,
+                    line.IsHeader ? Theme.Highlight : Theme.Secondary, bold: line.IsHeader);
             }
         }
-        if (page.PageCount > 1)
-            p.Text($"page {page.Page + 1} of {page.PageCount}", (float)size.Width - Padding, (float)size.Height - Padding,
-                Theme.Mono, FontSize, Theme.Secondary, alignRight: true);
     }
 
     private static string Shorten(string text, int max) => text.Length <= max ? text : text[..Math.Max(1, max - 1)] + "…";
