@@ -4,24 +4,25 @@ using HWOverlay.Core.Settings;
 namespace HWOverlay.Core.Views;
 
 /// <param name="IsSensor">A single sensor: its value and then its name.</param>
-public record MinimalRow(string Label, IReadOnlyList<Cell> Cells, bool IsSensor = false);
+/// <param name="IsProcessor">Temperature, load, clock and power of the processor or a graphics card, which keep their columns.</param>
+public record MinimalRow(string Label, IReadOnlyList<Cell> Cells, bool IsSensor = false, bool IsProcessor = false);
 
 public static class MinimalView
 {
     public static IReadOnlyList<MinimalRow> Build(Snapshot s, AppSettings settings)
     {
         var rows = new List<MinimalRow>();
-        foreach (string item in settings.MinimalRows)
+        foreach (string item in Panel.Rows(OverlayView.Minimal, settings, s))
         {
-            if (Panel.Find(OverlayView.Minimal, item) is not { } category)
+            if (Panel.Find(OverlayView.Minimal, item, s) is not { } category)
                 continue;
 
             string label = category.Label;
             IReadOnlyList<string> selected = Panel.Selected(OverlayView.Minimal, category, settings, s);
-            IReadOnlyList<Cell> cells = Ready(category.Key, selected, s, settings);
+            IReadOnlyList<Cell> cells = Ready(category, selected, s, settings);
             if (cells.Count > 0)
             {
-                rows.Add(new MinimalRow(label, cells));
+                rows.Add(new MinimalRow(label, cells, IsProcessor: category.Key == "cpu" || category.Device is not null));
                 label = "";   // further lines belong to the same category
             }
             foreach ((string name, Cell value) in Panel.Sensors(category, selected, s, settings))
@@ -40,15 +41,15 @@ public static class MinimalView
         return rows.Count <= max ? rows : [.. rows.Take(max - 1), new MinimalRow("", [new Cell($"… {rows.Count - max + 1} more", Severity.Muted)])];
     }
 
-    private static IReadOnlyList<Cell> Ready(string category, IReadOnlyList<string> selected, Snapshot s, AppSettings settings)
+    private static IReadOnlyList<Cell> Ready(Category category, IReadOnlyList<string> selected, Snapshot s, AppSettings settings)
     {
         if (!selected.Any(i => !Panel.IsSensor(i)))
             return [];
-        return category switch
+        if (category.Device is { } gpu)
+            return Processor(KeyMetrics.Gpu(s, gpu), selected, settings.Thresholds.GetValueOrDefault("gpu"));
+        return category.Key switch
         {
             "cpu" => Processor(KeyMetrics.Cpu(s), selected, settings.Thresholds.GetValueOrDefault("cpu")),
-            "gpu" => Processor(KeyMetrics.Gpu(s, DeviceKind.GpuDiscrete), selected, settings.Thresholds.GetValueOrDefault("gpu")),
-            "igpu" => Processor(KeyMetrics.Gpu(s, DeviceKind.GpuIntegrated), selected, settings.Thresholds.GetValueOrDefault("gpu")),
             "connector" => Connector.Cells(s, settings),
             "ram" => CommonCells.Memory(s),
             "fan" => CommonCells.Fans(s, settings, withNames: true),

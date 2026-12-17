@@ -12,7 +12,10 @@ public static partial class RawMapping
         DeviceKind kind = hardwareType switch
         {
             "Cpu" => DeviceKind.Cpu,
-            "GpuNvidia" or "GpuAmd" => DeviceKind.GpuDiscrete,
+            "GpuNvidia" => DeviceKind.GpuDiscrete,
+            // The library does not say which AMD graphics is built into the processor. Its names end with "Graphics"
+            // ("AMD Radeon(TM) Graphics", "AMD Radeon 780M Graphics"); the names of cards do not ("AMD Radeon RX 9070 XT").
+            "GpuAmd" => name.TrimEnd().EndsWith("Graphics", StringComparison.OrdinalIgnoreCase) ? DeviceKind.GpuIntegrated : DeviceKind.GpuDiscrete,
             "GpuIntel" => id.StartsWith("/gpu-intel-integrated", StringComparison.Ordinal) ? DeviceKind.GpuIntegrated : DeviceKind.GpuDiscrete,
             "Memory" => DeviceKind.Memory,
             "Motherboard" => DeviceKind.Board,

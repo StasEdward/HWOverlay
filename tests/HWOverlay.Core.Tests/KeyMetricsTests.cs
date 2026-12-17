@@ -16,7 +16,7 @@ public class KeyMetricsTests
         Assert.Equal(5491.2f, cpu.ClockMHz!.Value, 0.1f);
         Assert.Equal(17.48f, cpu.PowerW!.Value, 0.01f);
 
-        Metrics gpu = KeyMetrics.Gpu(_pc, DeviceKind.GpuDiscrete)!;
+        Metrics gpu = KeyMetrics.Gpu(_pc, "/gpu-nvidia/0")!;
         Assert.Equal((41f, 0f, 300f), (gpu.Temp, gpu.Load, gpu.ClockMHz));
         Assert.Equal(7.575f, gpu.PowerW!.Value, 0.01f);
 
@@ -29,9 +29,26 @@ public class KeyMetricsTests
     }
 
     [Fact]
+    public void Ryzen_reports_temperature_and_power_under_its_own_names()
+    {
+        DeviceInfo ryzen = new("/amdcpu/0", "AMD Ryzen 9 9950X3D", DeviceKind.Cpu);
+        Snapshot s = Snap(Dev(ryzen,
+            ("CCD1 (Tdie)", Quantity.Temperature, 31), ("Core (Tctl/Tdie)", Quantity.Temperature, 45),
+            ("Core #1 (SMU)", Quantity.Power, 2), ("Package", Quantity.Power, 58), ("CPU Total", Quantity.Load, 7)));
+        Metrics cpu = KeyMetrics.Cpu(s)!;
+        Assert.Equal((45f, 7f, 58f), (cpu.Temp, cpu.Load, cpu.PowerW));
+    }
+
+    [Theory]
+    [InlineData("Core (Tctl)")]
+    [InlineData("Core (Tdie)")]
+    public void Older_ryzen_temperature_names(string name)
+        => Assert.Equal(50, KeyMetrics.Cpu(Snap(Dev(new DeviceInfo("/amdcpu/0", "Ryzen", DeviceKind.Cpu), (name, Quantity.Temperature, 50))))!.Temp);
+
+    [Fact]
     public void Integrated_gpu_has_no_temperature_but_has_load()
     {
-        Metrics igpu = KeyMetrics.Gpu(_pc, DeviceKind.GpuIntegrated)!;
+        Metrics igpu = KeyMetrics.Gpu(_pc, _pc.Devices.Single(d => d.Device.Kind == DeviceKind.GpuIntegrated).Device.Id)!;
         Assert.Null(igpu.Temp);
         Assert.Equal(0, igpu.Load);
     }

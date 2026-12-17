@@ -14,16 +14,18 @@ public static class KeyMetrics
         if (Find(s, d => d.Kind == DeviceKind.Cpu) is not { } cpu)
             return null;
         List<float> clocks = [.. cpu.Readings.Where(r => r.Quantity == Quantity.Clock && r.Name != "Bus Speed").Select(r => r.Value)];
+        // Intel calls the whole chip "CPU Package"; Ryzen calls its temperature Tctl/Tdie and its power "Package".
         return new Metrics(
-            Value(cpu, Quantity.Temperature, "CPU Package"),
+            Value(cpu, Quantity.Temperature, "CPU Package") ?? Value(cpu, Quantity.Temperature, "Core (Tctl/Tdie)")
+                ?? Value(cpu, Quantity.Temperature, "Core (Tctl)") ?? Value(cpu, Quantity.Temperature, "Core (Tdie)"),
             Value(cpu, Quantity.Load, "CPU Total"),
             clocks.Count > 0 ? clocks.Max() : null,
-            Value(cpu, Quantity.Power, "CPU Package"));
+            Value(cpu, Quantity.Power, "CPU Package") ?? Value(cpu, Quantity.Power, "Package"));
     }
 
-    public static Metrics? Gpu(Snapshot s, DeviceKind kind)
+    public static Metrics? Gpu(Snapshot s, string deviceId)
     {
-        if (Find(s, d => d.Kind == kind) is not { } gpu)
+        if (Find(s, d => d.Id == deviceId) is not { } gpu)
             return null;
         return new Metrics(
             Value(gpu, Quantity.Temperature, "GPU Core"),
@@ -52,6 +54,22 @@ public static class KeyMetrics
             d.Stale))];
     }
 
+    /// <summary>
+    /// The model of a graphics card, without the maker and "Graphics": "RTX 5080", "RX 9070 XT", "UHD 770".
+    /// Built-in graphics without a model number are "Radeon iGPU".
+    /// </summary>
+    public static string ShortName(DeviceInfo gpu)
+    {
+        List<string> words = [.. gpu.Name.Replace("(TM)", " ").Replace("(R)", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w is not ("NVIDIA" or "AMD" or "Intel" or "GeForce" or "Graphics"))];
+        if (words is ["Radeon", "RX", ..])
+            words.RemoveAt(0);
+        bool builtIn = gpu.Kind == DeviceKind.GpuIntegrated;
+        if (builtIn && !words.Any(w => w.Any(char.IsDigit)))
+            words.Add("iGPU");
+        return words.Count > 0 ? string.Join(' ', words) : builtIn ? "iGPU" : "GPU";
+    }
+
     /// <summary>Device name, with the drive number when several devices share the name.</summary>
     public static string DeviceLabel(DeviceInfo device, Snapshot s)
         => device.DriveNumber is { } n && s.Devices.Count(d => d.Device.Name == device.Name) > 1 ? $"{device.Name} ({n})" : device.Name;
@@ -77,8 +95,8 @@ public static class KeyMetrics
         return all.Where(d => d.Kind switch
         {
             DeviceKind.Cpu => wanted.Contains("cpu"),
-            DeviceKind.GpuDiscrete => wanted.Contains("gpu") || wanted.Contains("connector"),
-            DeviceKind.GpuIntegrated => wanted.Contains("igpu"),
+            DeviceKind.GpuDiscrete => wanted.Contains(d.Id.ToLowerInvariant()) || wanted.Contains(Panel.AllCards) || wanted.Contains("connector"),
+            DeviceKind.GpuIntegrated => wanted.Contains(d.Id.ToLowerInvariant()) || wanted.Contains(Panel.AllBuiltIn),
             DeviceKind.Memory => wanted.Contains("ram") && (d.Id == PhysicalMemoryId || sensors?.Any(id => id.StartsWith(d.Id + "/", StringComparison.Ordinal)) == true),
             DeviceKind.Board => wanted.Contains("fan") || wanted.Contains("board"),
             DeviceKind.Storage => wanted.Contains("disks") || wanted.Contains(d.IsHdd ? "hdd" : "ssd"),

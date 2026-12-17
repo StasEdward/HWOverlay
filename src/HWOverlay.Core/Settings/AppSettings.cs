@@ -1,10 +1,21 @@
+using System.Text.Json.Serialization;
+
 namespace HWOverlay.Core.Settings;
 
 /// <param name="Monitor">Device name such as \\.\DISPLAY1, or null for the default monitor of the view.</param>
 /// <param name="X">Position relative to the monitor's work area, in pixels; null for the default place.</param>
-public record ViewSettings(bool Enabled, string? Monitor, double? X, double? Y, double Scale, double Opacity)
+/// <param name="TextColor">Colour of all text, "#RRGGBB"; null for the built-in colours. Only the cards view uses it.</param>
+/// <param name="Columns">Cards side by side, chosen by dragging a side of the panel; null is one column. Only the cards view uses it.</param>
+public record ViewSettings(bool Enabled, string? Monitor, double? X, double? Y, double Scale, double Opacity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TextColor = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Columns = null)
 {
-    internal ViewSettings Clamped() => this with { Scale = Math.Clamp(Scale, AppSettings.MinScale, AppSettings.MaxScale), Opacity = Math.Clamp(Opacity, 0, 1) };
+    internal ViewSettings Clamped() => this with
+    {
+        Scale = Math.Clamp(Scale, AppSettings.MinScale, AppSettings.MaxScale),
+        Opacity = Math.Clamp(Opacity, 0, 1),
+        Columns = Columns is { } c ? Math.Max(1, c) : null,
+    };
 }
 
 public record Threshold(float Warn, float Critical);
@@ -28,6 +39,12 @@ public record AppSettings
 
     /// <summary>The same for the cards view.</summary>
     public required Dictionary<string, string[]> CardsSensors { get; init; }
+
+    /// <summary>
+    /// The graph of the cards view, by category: a ready-made value (temp, load, clock, power) or a sensor id.
+    /// A missing category draws its temperature or load, as the processor and graphics cards always did.
+    /// </summary>
+    public required Dictionary<string, string> CardsGraphs { get; init; }
 
     /// <summary>Ids of sensors and whole devices the full view does not show.</summary>
     public required string[] FullHidden { get; init; }
@@ -58,6 +75,7 @@ public record AppSettings
         CardsItems = ["cpu", "gpu", "connector", "ram", "fan", "disks", "net"],
         MinimalSensors = [],
         CardsSensors = [],
+        CardsGraphs = [],
         FullHidden = [],
         Thresholds = new()
         {

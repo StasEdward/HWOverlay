@@ -28,6 +28,9 @@ internal sealed class App : NativeWindow
     private readonly Dictionary<OverlayView, (SizeD Size, Action<Painter> Draw)> _content = [];
     private readonly MinimalRenderer _minimal = new();
     private readonly CardsView _cards = new();
+
+    /// <summary>The cards last shown, laid out again while a side of the panel is dragged.</summary>
+    private IReadOnlyList<Card> _cardsShown = [];
     private readonly RaisePolicy _raise = new();
     private readonly TrayIcon _tray;
     private readonly Hotkeys _hotkeys;
@@ -319,7 +322,12 @@ internal sealed class App : NativeWindow
     {
         if (!_content.TryGetValue(view, out var content))
             return;
-        (int rows, int columns) = view == OverlayView.Full && Placement.MonitorOf(_settings.Full, _monitors, view) is { } monitor ? FullGrid(monitor) : (0, 0);
+        (int rows, int columns) = view switch
+        {
+            OverlayView.Full when Placement.MonitorOf(_settings.Full, _monitors, view) is { } monitor => FullGrid(monitor),
+            OverlayView.Cards => (0, _settings.Cards.Columns ?? 1),
+            _ => (0, 0),
+        };
         _drag = new Drag(content.Size, rows, columns, ScaleOf(view));
     }
 
@@ -329,6 +337,8 @@ internal sealed class App : NativeWindow
             return place;
 
         double smallest = AppSettings.MinScale * monitor.DpiScale, largest = AppSettings.MaxScale * monitor.DpiScale;
+        if (view == OverlayView.Cards && edge is ResizeEdge.Left or ResizeEdge.Right or ResizeEdge.Top or ResizeEdge.Bottom && _cardsShown.Count > 0)
+            return LayOutCards(place, edge, monitor);
         SizeD size = _drag.Content;
         if (view != OverlayView.Full)
             largest = Math.Min(largest, FitScale(size, monitor.Work, 0));
@@ -336,6 +346,24 @@ internal sealed class App : NativeWindow
         if (view == OverlayView.Full && _answer is { } answer)
             size = LayOutFull(answer.Snapshot, monitor, scale, _drag.Rows, _drag.Columns);   // larger text leaves fewer rows
         _drag = _drag with { Scale = scale };
+        return Resizing.Anchor(place, edge, new SizeD(size.Width * scale, size.Height * scale));
+    }
+
+    /// <summary>
+    /// A side of the cards changes how many of them stand side by side: the width or the height of the panel chooses
+    /// the columns, and the scale stays unless the cards would no longer fit the screen.
+    /// </summary>
+    private RectD LayOutCards(RectD place, ResizeEdge edge, MonitorArea monitor)
+    {
+        double scale = _drag!.Scale;
+        IReadOnlyList<Card> cards = _cardsShown;
+        int columns = edge is ResizeEdge.Left or ResizeEdge.Right
+            ? CardsRenderer.ColumnsForWidth(cards, place.Width / scale)
+            : CardsRenderer.ColumnsForHeight(cards, place.Height / scale);
+        SizeD size = CardsRenderer.Measure(cards, columns);
+        scale = Math.Max(AppSettings.MinScale * monitor.DpiScale, Math.Min(scale, FitScale(size, monitor.Work, 0)));
+        _content[OverlayView.Cards] = (size, DrawCards(cards, columns));
+        _drag = _drag with { Content = size, Columns = columns, Scale = scale };
         return Resizing.Anchor(place, edge, new SizeD(size.Width * scale, size.Height * scale));
     }
 
@@ -366,6 +394,8 @@ internal sealed class App : NativeWindow
             return view switch
             {
                 OverlayView.Minimal => s with { Minimal = Saved(s.Minimal) },
+                OverlayView.Cards when resized && drag is not null && drag.Columns != (s.Cards.Columns ?? 1)
+                    => s with { Cards = Saved(s.Cards) with { Columns = drag.Columns } },
                 OverlayView.Cards => s with { Cards = Saved(s.Cards) },
                 _ when resized && drag is not null => s with { Full = Saved(s.Full), FullRows = drag.Rows, FullColumns = drag.Columns },
                 _ => s with { Full = Saved(s.Full) },
@@ -532,8 +562,10 @@ internal sealed class App : NativeWindow
             Hide(OverlayView.Cards);
             return;
         }
+        _cardsShown = cards;
+        int columns = _settings.Cards.Columns ?? 1;
         RectD work = Placement.MonitorOf(_settings.Cards, _monitors, OverlayView.Cards)!.Work;
-        SizeD size = CardsRenderer.Measure(cards);
+        SizeD size = CardsRenderer.Measure(cards, columns);
         double scale = Math.Min(ScaleOf(OverlayView.Cards), FitScale(size, work, 0));
         PointD at;
         if (_settings.Cards is { X: null, Y: null })
@@ -541,7 +573,13 @@ internal sealed class App : NativeWindow
         else
             at = Placement.Resolve(_settings.Cards, new SizeD(size.Width * scale, size.Height * scale), _monitors, OverlayView.Cards)!.Value;
         // No key: the graph moves with every reading.
-        Present(OverlayView.Cards, size, scale, at, null, p => CardsRenderer.Draw(p, cards, _settings.Cards.Opacity));
+        Present(OverlayView.Cards, size, scale, at, null, DrawCards(cards, columns));
+    }
+
+    private Action<Painter> DrawCards(IReadOnlyList<Card> cards, int columns)
+    {
+        (double opacity, CardColors colors) = (_settings.Cards.Opacity, Theme.Cards(_settings.Cards.TextColor));
+        return p => CardsRenderer.Draw(p, cards, columns, opacity, colors);
     }
 
     private void RenderFull(Snapshot snapshot)

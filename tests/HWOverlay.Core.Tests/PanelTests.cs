@@ -6,9 +6,11 @@ namespace HWOverlay.Core.Tests;
 
 public class PanelTests
 {
+    private const string Gtx = "/gpu-nvidia/0";
     private const string CoreMax = "/intelcpu/0/temperature/0", HotSpot = "/gpu-nvidia/0/temperature/2", Chipset = "/lpc/it8689e/0/temperature/1";
     private readonly Snapshot _pc = Fixture.Snapshot();
     private static readonly AppSettings Settings = AppSettings.Default;
+    private string UhdId => _pc.Devices.Single(d => d.Device.Kind == DeviceKind.GpuIntegrated).Device.Id;
 
     private IReadOnlyList<PanelNode> Tree(OverlayView view, AppSettings? s = null) => PanelTree.Build(view, _pc, s ?? Settings);
 
@@ -37,7 +39,7 @@ public class PanelTests
     public void Minimal_tree_lists_categories_with_key_values_and_sensors()
     {
         IReadOnlyList<PanelNode> tree = Tree(OverlayView.Minimal);
-        Assert.Equal(["cpu", "gpu", "igpu", "connector", "board", "fan", "ram", "ssd", "hdd", "net"], tree.Select(n => n.Group));
+        Assert.Equal(["cpu", Gtx, UhdId, "connector", "board", "fan", "ram", "ssd", "hdd", "net"], tree.Select(n => n.Group));
 
         PanelNode cpu = tree[0];
         Assert.Equal(("Processor", true), (cpu.Text, cpu.Checked));
@@ -70,7 +72,7 @@ public class PanelTests
     {
         AppSettings s = Set(Settings, OverlayView.Minimal, "cpu", "clock", false);
         Assert.Contains("CPU: 38°C | 3% | 17 W", Minimal(s));
-        Assert.Contains("GPU: 41°C | 0% | 300 MHz | 8 W", Minimal(s));
+        Assert.Contains("GTX 1650: 41°C | 0% | 300 MHz | 8 W", Minimal(s));
         Assert.Contains(CardsItem(Settings), CardsItem(s));   // the other panel keeps its own choice
     }
 
@@ -97,7 +99,7 @@ public class PanelTests
     {
         AppSettings s = Set(Settings, OverlayView.Minimal, "board", Chipset, true);
         Assert.Contains("MB: 33°C | Chipset", Minimal(s));
-        Assert.Equal(["cpu", "gpu", "connector", "board", "ram", "fan", "ssd"], s.MinimalRows);
+        Assert.Equal(["cpu", Gtx, "connector", "board", "ram", "fan", "ssd"], s.MinimalRows);
     }
 
     [Fact]
@@ -155,8 +157,8 @@ public class PanelTests
     [Fact]
     public void Card_shows_extra_sensors_below_the_graph()
     {
-        AppSettings s = Set(Settings, OverlayView.Cards, "gpu", HotSpot, true);
-        s = Set(s, OverlayView.Cards, "gpu", "clock", true);
+        AppSettings s = Set(Settings, OverlayView.Cards, Gtx, HotSpot, true);
+        s = Set(s, OverlayView.Cards, Gtx, "clock", true);
         GraphCard gpu = new CardsView().Build(_pc, s, default).OfType<GraphCard>().Single(c => c.Accent == Accent.Teal);
         Assert.Equal(["Clock: 300 MHz", "GPU Hot Spot: 52°C"], gpu.Extra.Select(e => $"{e.Label}: {e.Values[0].Text}"));
         Assert.Empty(new CardsView().Build(_pc, Settings, default).OfType<GraphCard>().First().Extra);
@@ -177,6 +179,75 @@ public class PanelTests
         AppSettings s = Set(Settings, OverlayView.Cards, "board", Chipset, true);
         Assert.Contains(new CardsView().Build(_pc, s, default).OfType<ListCard>().Single().Rows, r => r.Label == "Chipset" && r.Values[0].Text == "33°C");
     }
+
+    // ---- the graph of the cards
+
+    private AppSettings Graph(AppSettings s, string group, string item)
+        => PanelTree.SetGraph(OverlayView.Cards, _pc, s, Node(OverlayView.Cards, s, group, item));
+
+    [Fact]
+    public void Marking_a_sensor_checks_it_and_sets_the_graph()
+    {
+        AppSettings s = Graph(Settings, Gtx, HotSpot);
+        Assert.Equal(HotSpot, s.CardsGraphs[Gtx]);
+        Assert.Contains(HotSpot, s.CardsSensors[Gtx]);
+        PanelNode node = Node(OverlayView.Cards, s, Gtx, HotSpot);
+        Assert.True(node.Checked && node.Graph);
+    }
+
+    [Fact]
+    public void Marking_another_item_moves_the_mark()
+    {
+        AppSettings s = Graph(Graph(Settings, Gtx, HotSpot), Gtx, "power");
+        Assert.Equal("power", s.CardsGraphs[Gtx]);
+        PanelNode hotSpot = Node(OverlayView.Cards, s, Gtx, HotSpot);
+        Assert.Equal((true, false), (hotSpot.Checked, hotSpot.Graph));
+    }
+
+    [Fact]
+    public void Marking_the_marked_item_again_clears_it()
+    {
+        AppSettings s = Graph(Graph(Settings, "cpu", "power"), "cpu", "power");
+        Assert.Empty(s.CardsGraphs);
+        Assert.True(Node(OverlayView.Cards, s, "cpu", "power").Checked);
+    }
+
+    [Fact]
+    public void Unchecking_the_marked_item_clears_the_mark()
+    {
+        AppSettings s = Set(Graph(Settings, Gtx, HotSpot), OverlayView.Cards, Gtx, HotSpot, false);
+        Assert.Empty(s.CardsGraphs);
+        Assert.False(Node(OverlayView.Cards, s, Gtx, HotSpot).Checked);
+    }
+
+    [Fact]
+    public void Unchecking_the_device_of_the_marked_sensor_clears_the_mark()
+    {
+        AppSettings s = Graph(Settings, "disks", "/ssd/2/level/20");
+        PanelNode disk = Flat(Tree(OverlayView.Cards, s)).Single(n => n is { Group: "disks", Device: "/ssd/2", Item: null });
+        Assert.Empty(PanelTree.Set(OverlayView.Cards, _pc, s, disk, false).CardsGraphs);
+    }
+
+    [Fact]
+    public void Only_cards_values_and_sensors_are_graphable()
+    {
+        Assert.DoesNotContain(Flat(Tree(OverlayView.Minimal)), n => n.Graphable);
+        Assert.True(Node(OverlayView.Cards, Settings, "cpu", "temp").Graphable);
+        Assert.True(Node(OverlayView.Cards, Settings, Gtx, HotSpot).Graphable);
+        Assert.False(Node(OverlayView.Cards, Settings, "fan", "all").Graphable);
+        Assert.False(Node(OverlayView.Cards, Settings, "ram", "used").Graphable);
+        Assert.False(Node(OverlayView.Cards, Settings, "cpu", null).Graphable);
+    }
+
+    [Fact]
+    public void Hand_marked_item_shows_checked()
+    {
+        PanelNode node = Node(OverlayView.Cards, Settings with { CardsGraphs = new() { ["gpu"] = HotSpot } }, Gtx, HotSpot);
+        Assert.True(node.Checked && node.Graph);
+    }
+
+    [Fact]
+    public void Reset_clears_the_marks() => Assert.Empty(PanelTree.Reset(OverlayView.Cards, Graph(Settings, "cpu", "power")).CardsGraphs);
 
     // ---- full
 

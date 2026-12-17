@@ -6,7 +6,9 @@ namespace HWOverlay.SettingsWindow;
 internal sealed class SensorTree : TreeView
 {
     private const int LeftButtonDoubleClick = 0x203;
+    private const string GraphMark = "   (graph)";
     private readonly HashSet<string> _expanded = [];
+    private readonly ToolStripMenuItem _graph = new("Show as graph");
     private bool _updating;
 
     public SensorTree()
@@ -16,10 +18,28 @@ internal sealed class SensorTree : TreeView
         ShowLines = false;
         FullRowSelect = true;
         BorderStyle = BorderStyle.None;
+        ContextMenuStrip = new ContextMenuStrip();
+        ContextMenuStrip.Items.Add(_graph);
+        ContextMenuStrip.Opening += (_, e) =>
+        {
+            // Only values and sensors of the cards view can be the graph.
+            if (SelectedNode?.Tag is PanelNode { Graphable: true } node)
+                _graph.Checked = node.Graph;
+            else
+                e.Cancel = true;
+        };
+        _graph.Click += (_, _) =>
+        {
+            if (SelectedNode?.Tag is PanelNode node)
+                GraphToggled?.Invoke(node);
+        };
     }
 
     /// <summary>The user checked or unchecked a node.</summary>
     public event Action<PanelNode, bool>? Toggled;
+
+    /// <summary>The user asked to draw a value or sensor as the graph of its card, or to stop drawing it.</summary>
+    public event Action<PanelNode>? GraphToggled;
 
     /// <param name="filter">Shows only nodes with this text, all expanded.</param>
     public void Display(IReadOnlyList<PanelNode> nodes, string filter)
@@ -71,6 +91,14 @@ internal sealed class SensorTree : TreeView
             _expanded.Remove(Key(node));
     }
 
+    protected override void OnNodeMouseClick(TreeNodeMouseClickEventArgs e)
+    {
+        // The menu belongs to the node under the mouse, not to the one selected before.
+        if (e.Button == MouseButtons.Right)
+            SelectedNode = e.Node;
+        base.OnNodeMouseClick(e);
+    }
+
     protected override void WndProc(ref Message m)
     {
         // A fast second click flips the checkbox without telling anybody.
@@ -90,8 +118,10 @@ internal sealed class SensorTree : TreeView
         TreeNode[] children = [.. node.Children.Select(c => Create(c, matches ? "" : filter)).OfType<TreeNode>()];
         if (!matches && children.Length == 0)
             return null;
-        return new TreeNode(node.Value.Length > 0 ? $"{node.Text}   {node.Value}" : node.Text, children) { Tag = node, Checked = node.Checked };
+        return new TreeNode(Label(node), children) { Tag = node, Checked = node.Checked };
     }
+
+    private static string Label(PanelNode node) => (node.Value.Length > 0 ? $"{node.Text}   {node.Value}" : node.Text) + (node.Graph ? GraphMark : "");
 
     private void Restore(TreeNodeCollection nodes)
     {
@@ -112,6 +142,8 @@ internal sealed class SensorTree : TreeView
                 node.Tag = now;
                 if (node.Checked != now.Checked)
                     node.Checked = now.Checked;
+                if (node.Text != Label(now))
+                    node.Text = Label(now);
             }
             Apply(node.Nodes, fresh);
         }

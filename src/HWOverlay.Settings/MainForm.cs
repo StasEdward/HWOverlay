@@ -15,7 +15,7 @@ internal sealed class MainForm : Form
     private static readonly (OverlayView View, string Title, string Hint)[] Panels =
     [
         (OverlayView.Minimal, "Minimal", "One line per category. Single sensors go on lines below it."),
-        (OverlayView.Cards, "Cards", "Cards with graphs. Single sensors go on lines below the graph or in the list card."),
+        (OverlayView.Cards, "Cards", "Cards with graphs. Single sensors go on lines below the graph or in the list card. Right-click a value or a sensor to draw it as the graph of its card."),
         (OverlayView.Full, "Full", "Every sensor in a list. Clear a box to hide a sensor or a whole device."),
     ];
 
@@ -29,6 +29,11 @@ internal sealed class MainForm : Form
     private readonly TrackBar _scale = new() { Minimum = (int)(AppSettings.MinScale * 100), Maximum = (int)(AppSettings.MaxScale * 100), TickFrequency = 50, LargeChange = 25, SmallChange = 5 };
     private readonly TrackBar _opacity = new() { Minimum = 0, Maximum = 100, TickFrequency = 10, LargeChange = 10 };
     private readonly Label _scaleText = new() { AutoSize = true }, _opacityText = new() { AutoSize = true };
+    private readonly Label _swatch = new() { Size = new Size(36, 36), BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3, 0, 0, 0) };
+    private readonly FlowLayoutPanel _colour = new() { AutoSize = true, WrapContents = true, Margin = new Padding(0, 12, 0, 0) };
+
+    /// <summary>The colour of the cards' values when the settings do not choose one.</summary>
+    private static readonly Color BuiltInText = Color.FromArgb(0xF1, 0xF3, 0xF5);
     private readonly System.Windows.Forms.Timer _saveDelay = new() { Interval = 150 };
     private readonly RadioButton[] _tabs;
     private readonly List<Func<AppSettings, AppSettings>> _pending = [];
@@ -65,6 +70,11 @@ internal sealed class MainForm : Form
         {
             OverlayView view = _view;
             Change(s => PanelTree.Set(view, _sensors, s, node, on));
+        };
+        _tree.GraphToggled += node =>
+        {
+            OverlayView view = _view;
+            Change(s => PanelTree.SetGraph(view, _sensors, s, node));
         };
         _search.TextChanged += (_, _) => ShowTree();
         _enabled.CheckedChanged += (_, _) => ChangeView(v => v with { Enabled = _enabled.Checked });
@@ -153,7 +163,7 @@ internal sealed class MainForm : Form
         _scale.Width = _opacity.Width = 220;
         _enabled.Margin = new Padding(3, 3, 3, 18);
         right.Controls.AddRange([
-            _enabled, _scaleText, _scale, _opacityText, _opacity,
+            _enabled, _scaleText, _scale, _opacityText, _opacity, CreateColour(),
             CreateButton("Reset place and size", ResetPlace),
             CreateButton("Reset sensors to default", () =>
             {
@@ -179,6 +189,25 @@ internal sealed class MainForm : Form
         _editor = right;
         _status.Text = Ready;
         return root;
+    }
+
+    /// <summary>Text colour of the cards: a swatch, the Windows colour dialog and a way back to the built-in colours.</summary>
+    private Control CreateColour()
+    {
+        var pick = new Button { Text = "Text colour…", AutoSize = true, MinimumSize = new Size(150, 36), Margin = new Padding(8, 0, 3, 0) };
+        pick.Click += (_, _) =>
+        {
+            using var dialog = new ColorDialog { Color = _swatch.BackColor, FullOpen = true };
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                ChangeView(v => v with { TextColor = HexColor.Format(dialog.Color.ToArgb()) });
+        };
+        // A button, not a link: the dark theme draws links dark blue on dark grey.
+        var reset = new Button { Text = "Default colour", AutoSize = true, MinimumSize = new Size(150, 36), Margin = new Padding(47, 6, 3, 0) };
+        reset.Click += (_, _) => ChangeView(v => v with { TextColor = null });
+        _colour.Controls.AddRange([_swatch, pick]);
+        _colour.SetFlowBreak(pick, true);
+        _colour.Controls.Add(reset);
+        return _colour;
     }
 
     private static Button CreateButton(string text, Action run)
@@ -267,6 +296,8 @@ internal sealed class MainForm : Form
         _opacity.Value = Math.Clamp((int)Math.Round(view.Opacity * 100), _opacity.Minimum, _opacity.Maximum);
         _scaleText.Text = $"Size: {_scale.Value}%";
         _opacityText.Text = $"Background opacity: {_opacity.Value}%";
+        _colour.Visible = _view == OverlayView.Cards;
+        _swatch.BackColor = HexColor.Parse(view.TextColor) is { } rgb ? Color.FromArgb(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255) : BuiltInText;
         _tree.Refresh(PanelTree.Build(_view, _sensors, _settings));
         _updating = false;
     }
