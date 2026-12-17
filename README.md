@@ -98,7 +98,7 @@ The same commands are in the tray icon's menu. The keys can be changed in the se
 
 ### Position and size
 
-Press `Ctrl+Alt+M`: the panels get a blue frame. Drag a panel by its middle to move it, by an edge or corner to resize it. Press the keys again to finish.
+Press `Ctrl+Alt+M`: the panels get a blue frame. Drag a panel by its middle to move it, by an edge or corner to resize it. Press the keys again to finish. On Cards a side lays the cards out instead: pull it wider to put them side by side, up to one row, and narrower to stack them again; the corners resize.
 
 ### What to show
 
@@ -112,7 +112,7 @@ Press `Ctrl+Alt+M`: the panels get a blue frame. Drag a panel by its middle to m
 
 | Key | What it sets |
 |---|---|
-| `minimal`, `cards`, `full` | A panel: `enabled`, `monitor`, `x`, `y`, `scale` (0.5–3), `opacity` (0–1). Cards also takes `textColor`, such as `"#FFD000"`: the colour of all its text; warnings stay yellow and red |
+| `minimal`, `cards`, `full` | A panel: `enabled`, `monitor`, `x`, `y`, `scale` (0.5–3), `opacity` (0–1). Cards also takes `textColor`, such as `"#FFD000"`: the colour of all its text; warnings stay yellow and red, and `columns`: how many cards stand side by side |
 | `minimalRows`, `cardsItems` | Categories and their order: `cpu`, `connector`, `board`, `ram`, `fan`, `net`; disks are `ssd` and `hdd` in Minimal, `disks` in Cards. Every graphics card is a category of its own, named by its id, such as `/gpu-nvidia/0`; `gpu` stands for every graphics card and `igpu` for every graphics built into the processor that is not listed by its id |
 | `minimalSensors`, `cardsSensors` | The choice inside categories |
 | `cardsGraphs` | The graph of a card, by category: `temp`, `load`, `clock` or `power` of `cpu` and of a graphics card, or any sensor id, e.g. `{ "/gpu-nvidia/0": "/gpu-nvidia/0/temperature/2" }`. Without it the card draws the temperature, or the load |
