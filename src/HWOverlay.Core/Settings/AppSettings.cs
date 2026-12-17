@@ -29,6 +29,12 @@ public record AppSettings
     /// <summary>The same for the cards view.</summary>
     public required Dictionary<string, string[]> CardsSensors { get; init; }
 
+    /// <summary>
+    /// The graph of the cards view, by category: a ready-made value (temp, load, clock, power) or a sensor id.
+    /// A missing category draws its temperature or load, as the processor and graphics cards always did.
+    /// </summary>
+    public required Dictionary<string, string> CardsGraphs { get; init; }
+
     /// <summary>Ids of sensors and whole devices the full view does not show.</summary>
     public required string[] FullHidden { get; init; }
 
@@ -58,6 +64,7 @@ public record AppSettings
         CardsItems = ["cpu", "gpu", "connector", "ram", "fan", "disks", "net"],
         MinimalSensors = [],
         CardsSensors = [],
+        CardsGraphs = [],
         FullHidden = [],
         Thresholds = new()
         {

@@ -79,6 +79,18 @@ public static class Panel
 
     public static bool IsSensor(string item) => item.StartsWith('/');
 
+    /// <summary>Whether the item can be the graph of a card: any sensor, and the four values of the processor and graphics cards.</summary>
+    public static bool CanGraph(Category category, string item)
+        => IsSensor(item) || (category.Key is "cpu" or "gpu" or "igpu" && item is "temp" or "load" or "clock" or "power");
+
+    /// <summary>The marked graph of a category in the cards view, if it can be one.</summary>
+    public static string? Graph(Category category, AppSettings settings)
+        => settings.CardsGraphs.GetValueOrDefault(category.Key) is { } item && CanGraph(category, item) ? item : null;
+
+    /// <summary>A sensor of the category by id, with its name as the panels show it.</summary>
+    public static (DeviceSnapshot Device, SensorReading Reading, string Name)? Sensor(Category category, string id, Snapshot s, AppSettings settings)
+        => Owned(category.Key, s).FirstOrDefault(x => x.Reading.Id == id) is ({ } d, { } r) ? (d, r, NameOf(d, r, s, settings)) : null;
+
     private static string NameOf(DeviceSnapshot d, SensorReading r, Snapshot s, AppSettings settings)
     {
         if (settings.SensorNames.TryGetValue(r.Id, out string? custom))
