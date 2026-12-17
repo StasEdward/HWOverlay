@@ -21,31 +21,36 @@ internal sealed class MinimalRenderer
     public SizeD Measure(IReadOnlyList<MinimalRow> rows)
     {
         // Never shrinks on its own: a window anchored to the right edge would twitch.
-        _widest = Math.Max(_widest, rows.Count == 0 ? 0 : rows.Max(r => Columns(r)[^1]));
+        int label = LabelWidth(rows);
+        _widest = Math.Max(_widest, rows.Count == 0 ? 0 : rows.Max(r => Columns(r, label)[^1]));
         return new SizeD(Math.Ceiling(Padding * 2 + _widest * CharWidth), Padding * 2 + rows.Count * LineHeight);
     }
 
     public static void Draw(Painter p, IReadOnlyList<MinimalRow> rows, SizeD size, double opacity)
     {
         p.FillRounded(0, 0, (float)size.Width, (float)size.Height, 10, Theme.Backdrop(opacity));
+        int label = LabelWidth(rows);
         for (int i = 0; i < rows.Count; i++)
         {
             float baseline = Padding + i * LineHeight + 16;
             p.Text(rows[i].Label, Padding, baseline, Theme.Mono, FontSize, Theme.Secondary);
-            int[] columns = Columns(rows[i]);
+            int[] columns = Columns(rows[i], label);
             for (int c = 0; c < rows[i].Cells.Count; c++)
                 p.Text(Shorten(rows[i].Cells[c].Text), Padding + columns[c] * CharWidth, baseline, Theme.Mono, FontSize, Theme.Of(rows[i].Cells[c].Severity));
         }
     }
 
+    /// <summary>The label column fits the longest label, such as the model of a graphics card.</summary>
+    private static int LabelWidth(IReadOnlyList<MinimalRow> rows) => Math.Max(LabelChars, rows.Count == 0 ? 0 : rows.Max(r => r.Label.Length) + GapChars);
+
     private static string Shorten(string text) => text.Length <= NameChars ? text : text[..(NameChars - 1)] + "…";
 
     /// <returns>Start of every cell in characters, then the end of the row.</returns>
-    private static int[] Columns(MinimalRow row)
+    private static int[] Columns(MinimalRow row, int labelChars)
     {
-        bool processor = row.Label is "CPU" or "GPU" or "iGPU" && row.Cells.Count == ProcessorColumns.Length;
+        bool processor = row.IsProcessor && row.Cells.Count == ProcessorColumns.Length;
         var starts = new int[row.Cells.Count + 1];
-        int at = LabelChars;
+        int at = labelChars;
         for (int i = 0; i < row.Cells.Count; i++)
         {
             starts[i] = at;

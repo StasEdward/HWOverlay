@@ -104,7 +104,7 @@ Press `Ctrl+Alt+M`: the panels get a blue frame. Drag a panel by its middle to m
 
 ![Settings window: a tree of sensors with check boxes on the left, size and background opacity on the right](docs/images/settings.png)
 
-`Ctrl+Alt+P` opens the settings window. For each panel, choose categories (CPU, graphics card, motherboard, disks and more), and inside them ready-made values and any single sensors. On the Cards tab, right-click a value or a sensor and choose **Show as graph** to draw it as the graph of its card; a sensor of a category without a card, such as a motherboard temperature, gets a card of its own.
+`Ctrl+Alt+P` opens the settings window. For each panel, choose categories (CPU, each graphics card, motherboard, disks and more), and inside them ready-made values and any single sensors. On the Cards tab, right-click a value or a sensor and choose **Show as graph** to draw it as the graph of its card; a sensor of a category without a card, such as a motherboard temperature, gets a card of its own.
 
 ## Settings file
 
@@ -113,11 +113,11 @@ Press `Ctrl+Alt+M`: the panels get a blue frame. Drag a panel by its middle to m
 | Key | What it sets |
 |---|---|
 | `minimal`, `cards`, `full` | A panel: `enabled`, `monitor`, `x`, `y`, `scale` (0.5–3), `opacity` (0–1) |
-| `minimalRows`, `cardsItems` | Categories and their order: `cpu`, `gpu`, `igpu`, `connector`, `board`, `ram`, `fan`, `net`; disks are `ssd` and `hdd` in Minimal, `disks` in Cards |
+| `minimalRows`, `cardsItems` | Categories and their order: `cpu`, `connector`, `board`, `ram`, `fan`, `net`; disks are `ssd` and `hdd` in Minimal, `disks` in Cards. Every graphics card is a category of its own, named by its id, such as `/gpu-nvidia/0`; `gpu` stands for every graphics card and `igpu` for every graphics built into the processor that is not listed by its id |
 | `minimalSensors`, `cardsSensors` | The choice inside categories |
-| `cardsGraphs` | The graph of a card, by category: `temp`, `load`, `clock` or `power` of `cpu`, `gpu`, `igpu`, or any sensor id, e.g. `{ "gpu": "/gpu-nvidia/0/temperature/2" }`. Without it the card draws the temperature, or the load |
+| `cardsGraphs` | The graph of a card, by category: `temp`, `load`, `clock` or `power` of `cpu` and of a graphics card, or any sensor id, e.g. `{ "/gpu-nvidia/0": "/gpu-nvidia/0/temperature/2" }`. Without it the card draws the temperature, or the load |
 | `fullHidden` | What Full does not show |
-| `thresholds` | When a value turns yellow (`warn`) and red (`critical`): `cpu`, `gpu`, `ssd`, `hdd` in °C, `pin` in amperes |
+| `thresholds` | When a value turns yellow (`warn`) and red (`critical`): `cpu`, `gpu` (every graphics card), `ssd`, `hdd` in °C, `pin` in amperes |
 | `periods` | How often sensors are read, in seconds: `fast`, `board`, `storage` |
 | `hotkeys` | Keys; an empty string turns one off |
 | `sensorNames` | Your own names for sensors, by sensor id |

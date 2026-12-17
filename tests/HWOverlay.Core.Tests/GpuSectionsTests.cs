@@ -96,6 +96,9 @@ public class GpuSectionsTests
         AppSettings s = Settings with { MinimalRows = ["gpu", "igpu"] };
         Assert.Equal(["RTX 5080: 28°C | 4% | 645 MHz | 40 W", "Radeon iGPU: 0% | 600 MHz"],
             MinimalView.Build(Pc, s).Select(r => $"{r.Label}: {string.Join(" | ", r.Cells.Select(c => c.Text))}"));
+        Assert.All(MinimalView.Build(Pc, s), r => Assert.True(r.IsProcessor));
+        Assert.True(MinimalView.Build(Pc, s with { MinimalRows = ["cpu"] }).Single().IsProcessor);
+        Assert.False(MinimalView.Build(Fixture.Snapshot(), s with { MinimalRows = ["ram"] }).Single().IsProcessor);
     }
 
     [Fact]
