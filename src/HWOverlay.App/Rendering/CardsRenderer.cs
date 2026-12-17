@@ -38,17 +38,22 @@ internal static class CardsRenderer
 
     private static void DrawGraph(Painter p, GraphCard card, float y)
     {
-        p.Text(card.Title, Padding, y + 56, Theme.Sans, 32, Theme.Secondary);
-        p.Text(card.Main.Text.Replace("°C", "°", StringComparison.Ordinal), Padding - 6, y + 160, Theme.Sans, 108, Theme.Of(card.Main.Severity), bold: true);
+        const float mainSize = 108, sideSize = 44, sideGap = 24;
+        p.TextFit(card.Title, Padding, y + 56, Theme.Sans, 32, Theme.Secondary, LineWidth);
 
-        float side = y + 112;
-        foreach (Cell? cell in (Cell?[])[card.Load, card.Power])
+        Cell[] sides = [.. ((Cell?[])[card.Load, card.Power]).OfType<Cell>()];
+        float side = y + 112, sideWidth = 0;
+        foreach (Cell cell in sides)
         {
-            if (cell is null)
-                continue;
-            p.Text(cell.Text, Right, side, Theme.Sans, 44, Theme.Of(cell.Severity), bold: true, alignRight: true);
+            sideWidth = Math.Max(sideWidth, p.Text(cell.Text, Right, side, Theme.Sans, sideSize, Theme.Of(cell.Severity), bold: true, alignRight: true));
             side += 56;
         }
+
+        // A long value such as "4800 MHz" gets smaller rather than running into the values on the right.
+        string main = card.Main.Text.Replace("°C", "°", StringComparison.Ordinal);
+        float available = LineWidth + 6 - (sides.Length > 0 ? sideWidth + sideGap : 0), needed = p.Measure(main, Theme.Sans, mainSize, bold: true);
+        float size = needed > available ? MathF.Floor(mainSize * available / needed) : mainSize;
+        p.Text(main, Padding - 6, y + 160, Theme.Sans, size, Theme.Of(card.Main.Severity), bold: true);
 
         Vector2[] points = [.. card.Line.Select(q => new Vector2(Padding + (float)q.X * LineWidth, y + LineTop + (1 - (float)q.Y) * LineHeight))];
         p.Graph(points, y + LineTop + LineHeight, Theme.Of(card.Accent), 4);
