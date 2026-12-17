@@ -178,6 +178,75 @@ public class PanelTests
         Assert.Contains(new CardsView().Build(_pc, s, default).OfType<ListCard>().Single().Rows, r => r.Label == "Chipset" && r.Values[0].Text == "33°C");
     }
 
+    // ---- the graph of the cards
+
+    private AppSettings Graph(AppSettings s, string group, string item)
+        => PanelTree.SetGraph(OverlayView.Cards, _pc, s, Node(OverlayView.Cards, s, group, item));
+
+    [Fact]
+    public void Marking_a_sensor_checks_it_and_sets_the_graph()
+    {
+        AppSettings s = Graph(Settings, "gpu", HotSpot);
+        Assert.Equal(HotSpot, s.CardsGraphs["gpu"]);
+        Assert.Contains(HotSpot, s.CardsSensors["gpu"]);
+        PanelNode node = Node(OverlayView.Cards, s, "gpu", HotSpot);
+        Assert.True(node.Checked && node.Graph);
+    }
+
+    [Fact]
+    public void Marking_another_item_moves_the_mark()
+    {
+        AppSettings s = Graph(Graph(Settings, "gpu", HotSpot), "gpu", "power");
+        Assert.Equal("power", s.CardsGraphs["gpu"]);
+        PanelNode hotSpot = Node(OverlayView.Cards, s, "gpu", HotSpot);
+        Assert.Equal((true, false), (hotSpot.Checked, hotSpot.Graph));
+    }
+
+    [Fact]
+    public void Marking_the_marked_item_again_clears_it()
+    {
+        AppSettings s = Graph(Graph(Settings, "cpu", "power"), "cpu", "power");
+        Assert.Empty(s.CardsGraphs);
+        Assert.True(Node(OverlayView.Cards, s, "cpu", "power").Checked);
+    }
+
+    [Fact]
+    public void Unchecking_the_marked_item_clears_the_mark()
+    {
+        AppSettings s = Set(Graph(Settings, "gpu", HotSpot), OverlayView.Cards, "gpu", HotSpot, false);
+        Assert.Empty(s.CardsGraphs);
+        Assert.False(Node(OverlayView.Cards, s, "gpu", HotSpot).Checked);
+    }
+
+    [Fact]
+    public void Unchecking_the_device_of_the_marked_sensor_clears_the_mark()
+    {
+        AppSettings s = Graph(Settings, "disks", "/ssd/2/level/20");
+        PanelNode disk = Flat(Tree(OverlayView.Cards, s)).Single(n => n is { Group: "disks", Device: "/ssd/2", Item: null });
+        Assert.Empty(PanelTree.Set(OverlayView.Cards, _pc, s, disk, false).CardsGraphs);
+    }
+
+    [Fact]
+    public void Only_cards_values_and_sensors_are_graphable()
+    {
+        Assert.DoesNotContain(Flat(Tree(OverlayView.Minimal)), n => n.Graphable);
+        Assert.True(Node(OverlayView.Cards, Settings, "cpu", "temp").Graphable);
+        Assert.True(Node(OverlayView.Cards, Settings, "gpu", HotSpot).Graphable);
+        Assert.False(Node(OverlayView.Cards, Settings, "fan", "all").Graphable);
+        Assert.False(Node(OverlayView.Cards, Settings, "ram", "used").Graphable);
+        Assert.False(Node(OverlayView.Cards, Settings, "cpu", null).Graphable);
+    }
+
+    [Fact]
+    public void Hand_marked_item_shows_checked()
+    {
+        PanelNode node = Node(OverlayView.Cards, Settings with { CardsGraphs = new() { ["gpu"] = HotSpot } }, "gpu", HotSpot);
+        Assert.True(node.Checked && node.Graph);
+    }
+
+    [Fact]
+    public void Reset_clears_the_marks() => Assert.Empty(PanelTree.Reset(OverlayView.Cards, Graph(Settings, "cpu", "power")).CardsGraphs);
+
     // ---- full
 
     [Fact]

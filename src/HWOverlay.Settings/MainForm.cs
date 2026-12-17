@@ -15,7 +15,7 @@ internal sealed class MainForm : Form
     private static readonly (OverlayView View, string Title, string Hint)[] Panels =
     [
         (OverlayView.Minimal, "Minimal", "One line per category. Single sensors go on lines below it."),
-        (OverlayView.Cards, "Cards", "Cards with graphs. Single sensors go on lines below the graph or in the list card."),
+        (OverlayView.Cards, "Cards", "Cards with graphs. Single sensors go on lines below the graph or in the list card. Right-click a value or a sensor to draw it as the graph of its card."),
         (OverlayView.Full, "Full", "Every sensor in a list. Clear a box to hide a sensor or a whole device."),
     ];
 
@@ -65,6 +65,11 @@ internal sealed class MainForm : Form
         {
             OverlayView view = _view;
             Change(s => PanelTree.Set(view, _sensors, s, node, on));
+        };
+        _tree.GraphToggled += node =>
+        {
+            OverlayView view = _view;
+            Change(s => PanelTree.SetGraph(view, _sensors, s, node));
         };
         _search.TextChanged += (_, _) => ShowTree();
         _enabled.CheckedChanged += (_, _) => ChangeView(v => v with { Enabled = _enabled.Checked });

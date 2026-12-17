@@ -6,7 +6,10 @@ namespace HWOverlay.Core.Views;
 /// <param name="Group">Category key, or the device id in the full view.</param>
 /// <param name="Device">Set for a device inside a category: switches all its sensors at once.</param>
 /// <param name="Item">Metric key or sensor id; null for groups.</param>
-public record PanelNode(string Group, string? Device, string? Item, string Text, string Value, bool Checked, IReadOnlyList<PanelNode> Children);
+/// <param name="Graph">The item is drawn as the graph of its card.</param>
+/// <param name="Graphable">The item can be marked as the graph: values and sensors of the cards view.</param>
+public record PanelNode(string Group, string? Device, string? Item, string Text, string Value, bool Checked, IReadOnlyList<PanelNode> Children,
+    bool Graph = false, bool Graphable = false);
 
 /// <summary>The tree of what a panel can show, and how checking a node changes the settings.</summary>
 public static class PanelTree
@@ -23,7 +26,7 @@ public static class PanelTree
     public static AppSettings Reset(OverlayView view, AppSettings settings) => view switch
     {
         OverlayView.Minimal => settings with { MinimalRows = AppSettings.Default.MinimalRows, MinimalSensors = [] },
-        OverlayView.Cards => settings with { CardsItems = AppSettings.Default.CardsItems, CardsSensors = [] },
+        OverlayView.Cards => settings with { CardsItems = AppSettings.Default.CardsItems, CardsSensors = [], CardsGraphs = [] },
         _ => settings with { FullHidden = [] },
     };
 
@@ -32,23 +35,31 @@ public static class PanelTree
     private static PanelNode BuildCategory(OverlayView view, Category c, Snapshot s, AppSettings settings)
     {
         bool on = IsOn(view, c.Key, settings);
-        HashSet<string> selected = on ? [.. Panel.Selected(view, c, settings, s)] : [];
+        string? graph = view == OverlayView.Cards ? Panel.Graph(c, settings) : null;
+        // The graph is drawn even when it is not in the choice, so it shows checked.
+        HashSet<string> selected = on ? [.. Panel.Selected(view, c, settings, s), .. graph is null ? [] : new[] { graph }] : [];
         List<(DeviceSnapshot Device, SensorReading Reading)> owned = [.. Panel.Owned(c.Key, s)];
 
         var children = new List<PanelNode>();
-        children.AddRange(c.Metrics.Select(m => new PanelNode(c.Key, null, m.Key, m.Title, "", selected.Contains(m.Key), [])));
+        children.AddRange(c.Metrics.Select(m => new PanelNode(c.Key, null, m.Key, m.Title, "", selected.Contains(m.Key), [],
+            m.Key == graph, view == OverlayView.Cards && Panel.CanGraph(c, m.Key))));
         List<IGrouping<string, (DeviceSnapshot Device, SensorReading Reading)>> devices = [.. owned.GroupBy(x => x.Device.Device.Id)];
         foreach (IGrouping<string, (DeviceSnapshot Device, SensorReading Reading)> device in devices)
         {
             List<PanelNode> sensors = [.. device.OrderBy(x => x.Reading.Quantity).ThenBy(x => x.Reading.Index)
-                .Select(x => Leaf(c.Key, x.Device, x.Reading, selected.Contains(x.Reading.Id), settings))];
+                .Select(x => Leaf(c.Key, x.Device, x.Reading, selected.Contains(x.Reading.Id), settings) with
+                {
+                    Graph = x.Reading.Id == graph,
+                    Graphable = view == OverlayView.Cards,
+                })];
             if (devices.Count == 1)
                 children.AddRange(sensors);
             else
                 children.Add(new PanelNode(c.Key, device.Key, null, KeyMetrics.DeviceLabel(device.First().Device.Device, s), "", sensors.Any(n => n.Checked), sensors));
         }
         HashSet<string> known = [.. owned.Select(x => x.Reading.Id)];
-        children.AddRange(selected.Where(i => Panel.IsSensor(i) && !known.Contains(i)).Select(i => new PanelNode(c.Key, null, i, i, NoData, true, [])));
+        children.AddRange(selected.Where(i => Panel.IsSensor(i) && !known.Contains(i))
+            .Select(i => new PanelNode(c.Key, null, i, i, NoData, true, [], i == graph, view == OverlayView.Cards)));
         return new PanelNode(c.Key, null, null, c.Title, "", on, children);
     }
 
@@ -59,13 +70,17 @@ public static class PanelTree
             return WithRows(view, settings, category.Key, on);
 
         HashSet<string> chosen = IsOn(view, category.Key, settings) ? [.. Panel.Selected(view, category, settings, s)] : [];
-        foreach (string item in node.Item is not null ? [node.Item] : node.Children.Select(n => n.Item!))
+        string[] items = node.Item is not null ? [node.Item] : [.. node.Children.Select(n => n.Item!)];
+        foreach (string item in items)
         {
             if (on)
                 chosen.Add(item);
             else
                 chosen.Remove(item);
         }
+        // Clearing the box of the graph takes the graph away too: it would be drawn anyway.
+        if (!on && view == OverlayView.Cards && settings.CardsGraphs.GetValueOrDefault(category.Key) is { } graph && items.Contains(graph))
+            settings = WithGraph(settings, category.Key, null);
 
         // The order of the tree; sensors that are missing now go last.
         List<string> order = [.. Leaves(BuildCategory(view, category, s, settings)).Select(n => n.Item!)];
@@ -77,6 +92,29 @@ public static class PanelTree
             choices[category.Key] = result;
         settings = view == OverlayView.Cards ? settings with { CardsSensors = choices } : settings with { MinimalSensors = choices };
         return WithRows(view, settings, category.Key, result.Length > 0);
+    }
+
+    /// <summary>
+    /// Marks a value or sensor as the graph of its card, and checks it. On the item that is the graph already,
+    /// takes the mark away and leaves the box checked.
+    /// </summary>
+    public static AppSettings SetGraph(OverlayView view, Snapshot s, AppSettings settings, PanelNode node)
+    {
+        if (view != OverlayView.Cards || !node.Graphable || node.Item is null)
+            return settings;
+        if (settings.CardsGraphs.GetValueOrDefault(node.Group) == node.Item)
+            return WithGraph(settings, node.Group, null);
+        return WithGraph(SetCategory(view, s, settings, node, true), node.Group, node.Item);
+    }
+
+    private static AppSettings WithGraph(AppSettings settings, string category, string? item)
+    {
+        var graphs = new Dictionary<string, string>(settings.CardsGraphs);
+        if (item is null)
+            graphs.Remove(category);
+        else
+            graphs[category] = item;
+        return settings with { CardsGraphs = graphs };
     }
 
     private static bool IsOn(OverlayView view, string category, AppSettings settings)
