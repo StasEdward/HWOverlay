@@ -22,11 +22,13 @@ internal sealed class App : NativeWindow
     private readonly string? _demoFolder;
     private readonly FileLog _log;
     private readonly PollLoop _loop;
+    private bool _pollStarted;
     private readonly Graphics _graphics = new();
     private readonly Dictionary<OverlayView, OverlayWindow> _windows = [];
-    private readonly Dictionary<OverlayView, string> _drawn = [];
+    private readonly Dictionary<OverlayView, (SizeD Size, double Scale, PointD At, object Content)> _drawn = [];
     private readonly Dictionary<OverlayView, (SizeD Size, Action<Painter> Draw)> _content = [];
     private readonly MinimalRenderer _minimal = new();
+    private FullView? _full;
     private readonly CardsView _cards = new();
 
     /// <summary>The cards last shown, laid out again while a side of the panel is dragged.</summary>
@@ -40,13 +42,15 @@ internal sealed class App : NativeWindow
     private AppSettings _settings;
     private readonly Func<IReadOnlyList<MonitorArea>> _findMonitors;
     private IReadOnlyList<MonitorArea> _monitors;
+    private int _snapshotPending;
     private volatile Answer? _answer;
     private volatile bool _sensorsFailed;
     private Demand? _catalogDemand;
     private Drag? _drag;
     private RectD? _minimalPlace;
     private bool _allHidden, _locked, _displayOff, _arranging;
-    private int _page, _catalogWait;
+    private int _page;
+    private long? _catalogStarted;
 
     /// <param name="demoFolder">Set in --demo: the settings window must use the demo's files.</param>
     /// <param name="monitors">Replaces the real monitors in tests.</param>
@@ -82,7 +86,8 @@ internal sealed class App : NativeWindow
         _loop.Updated += (s, demand) =>
         {
             _answer = new Answer(s, demand);
-            Post(SnapshotReady);
+            if (Interlocked.Exchange(ref _snapshotPending, 1) == 0 && !Native.PostMessageW(Handle, SnapshotReady, 0, 0))
+                Interlocked.Exchange(ref _snapshotPending, 0);
         };
         _loop.Faulted += e => _log.Write("poll", e.ToString());
         _loop.DeviceFailed += (id, e) => _log.Write(id, e.Message);
@@ -93,7 +98,6 @@ internal sealed class App : NativeWindow
             Notify("Could not open the sensors. See log.txt for details.");
         };
         Configure();
-        _loop.Start();
     }
 
     internal OverlayWindow WindowOf(OverlayView view) => _windows[view];
@@ -139,6 +143,7 @@ internal sealed class App : NativeWindow
         switch (message)
         {
             case SnapshotReady:
+                Interlocked.Exchange(ref _snapshotPending, 0);
                 Render();
                 ContinueOpeningPanelSettings();
                 return 0;
@@ -244,7 +249,7 @@ internal sealed class App : NativeWindow
     {
         if (_catalogDemand is not null)
         {
-            _loop.Configure(_catalogDemand, _settings.Periods);
+            SetDemand(_catalogDemand);
             return;
         }
         var items = new List<string>();
@@ -253,11 +258,36 @@ internal sealed class App : NativeWindow
         {
             if (!IsShown(view))
                 continue;
-            items.AddRange(Panel.Rows(view, _settings));
-            sensors.AddRange(Panel.Choices(view, _settings).Values.SelectMany(v => v).Where(Panel.IsSensor));
+            string[] rows = Panel.Rows(view, _settings);
+            items.AddRange(rows);
+            foreach (string row in rows)
+            {
+                if (Panel.Choices(view, _settings).TryGetValue(row, out string[]? selected))
+                    sensors.AddRange(selected.Where(Panel.IsSensor));
+                if (view == OverlayView.Cards && _settings.CardsGraphs.TryGetValue(row, out string? graph) && Panel.IsSensor(graph))
+                    sensors.Add(graph);
+            }
         }
-        var demand = new Demand(items, IsShown(OverlayView.Full)) { Sensors = sensors, Hidden = _settings.FullHidden.ToHashSet() };
-        _loop.Configure(Paused ? Demand.Nothing : demand, _settings.Periods);
+        AppSettings settings = _settings;
+        bool minimal = IsShown(OverlayView.Minimal), cards = IsShown(OverlayView.Cards);
+        var demand = new Demand(items, IsShown(OverlayView.Full))
+        {
+            Sensors = sensors,
+            Hidden = settings.FullHidden.ToHashSet(),
+            GpuSelection = gpu => Panel.RequestedGpu(gpu, settings, minimal, cards),
+        };
+        SetDemand(Paused ? Demand.Nothing : demand);
+    }
+
+    // Opening the hardware loads drivers and libraries even if no sensor is read.
+    private void SetDemand(Demand demand)
+    {
+        _loop.Configure(demand, _settings.Periods);
+        if (!_pollStarted && !demand.IsEmpty)
+        {
+            _loop.Start();
+            _pollStarted = true;
+        }
     }
 
     /// <param name="action">Name of a hotkey in the settings.</param>
@@ -344,7 +374,7 @@ internal sealed class App : NativeWindow
             largest = Math.Min(largest, FitScale(size, monitor.Work, 0));
         double scale = Resizing.ScaleOf(place, edge, size, smallest, largest);
         if (view == OverlayView.Full && _answer is { } answer)
-            size = LayOutFull(answer.Snapshot, monitor, scale, _drag.Rows, _drag.Columns);   // larger text leaves fewer rows
+            size = LayOutFull(answer.Snapshot, monitor, scale, _drag.Rows, _drag.Columns).Size;   // larger text leaves fewer rows
         _drag = _drag with { Scale = scale };
         return Resizing.Anchor(place, edge, new SizeD(size.Width * scale, size.Height * scale));
     }
@@ -360,9 +390,9 @@ internal sealed class App : NativeWindow
         int columns = edge is ResizeEdge.Left or ResizeEdge.Right
             ? CardsRenderer.ColumnsForWidth(cards, place.Width / scale)
             : CardsRenderer.ColumnsForHeight(cards, place.Height / scale);
-        SizeD size = CardsRenderer.Measure(cards, columns);
+        var (places, size) = CardsRenderer.Layout(cards, columns);
         scale = Math.Max(AppSettings.MinScale * monitor.DpiScale, Math.Min(scale, FitScale(size, monitor.Work, 0)));
-        _content[OverlayView.Cards] = (size, DrawCards(cards, columns));
+        _content[OverlayView.Cards] = (size, DrawCards(cards, places));
         _drag = _drag with { Content = size, Columns = columns, Scale = scale };
         return Resizing.Anchor(place, edge, new SizeD(size.Width * scale, size.Height * scale));
     }
@@ -437,8 +467,8 @@ internal sealed class App : NativeWindow
             Notify("The sensors did not open, so there is nothing to customize. See log.txt for details.");
             return;
         }
-        const int patience = 5;
-        (_catalogWait, _catalogDemand) = (patience, new Demand([], true));
+        _catalogStarted = null;
+        _catalogDemand = new Demand([], true);
         Configure();
     }
 
@@ -447,10 +477,11 @@ internal sealed class App : NativeWindow
         // A snapshot taken for the panels, before the request, does not have all devices.
         if (_catalogDemand is null || _answer is not { } answer || answer.Demand != _catalogDemand)
             return;
-        // Disk rates appear in the second snapshot.
+        // Other devices can produce several snapshots before the second disk sample.
+        _catalogStarted ??= Stopwatch.GetTimestamp();
         bool complete = answer.Snapshot.Devices.Where(d => d.Device.DriveNumber is not null)
             .All(d => d.Readings.Any(r => r.Id.EndsWith("/rate/read", StringComparison.Ordinal)));
-        if (!complete && --_catalogWait > 0)
+        if (!complete && Stopwatch.GetElapsedTime(_catalogStarted.Value) < _settings.Periods.Fast * 2)
             return;
         _catalogDemand = null;
         Configure();
@@ -550,8 +581,7 @@ internal sealed class App : NativeWindow
 
         if (!_windows[OverlayView.Minimal].Dragging)
             _minimalPlace = new RectD(at.X, at.Y, pixels.Width, pixels.Height);
-        string key = string.Join('\n', rows.Select(r => r.Label + string.Join('|', r.Cells.Select(c => $"{c.Text}{c.Severity}"))));
-        Present(OverlayView.Minimal, size, scale, at, key, p => MinimalRenderer.Draw(p, rows, size, _settings.Minimal.Opacity));
+        Present(OverlayView.Minimal, size, scale, at, rows, p => MinimalRenderer.Draw(p, rows, size, _settings.Minimal.Opacity));
     }
 
     private void RenderCards(Snapshot snapshot)
@@ -565,21 +595,20 @@ internal sealed class App : NativeWindow
         _cardsShown = cards;
         int columns = _settings.Cards.Columns ?? 1;
         RectD work = Placement.MonitorOf(_settings.Cards, _monitors, OverlayView.Cards)!.Work;
-        SizeD size = CardsRenderer.Measure(cards, columns);
+        var (places, size) = CardsRenderer.Layout(cards, columns);
         double scale = Math.Min(ScaleOf(OverlayView.Cards), FitScale(size, work, 0));
         PointD at;
         if (_settings.Cards is { X: null, Y: null })
             (at, scale) = Placement.DefaultCards(size, scale, work, _minimalPlace);
         else
             at = Placement.Resolve(_settings.Cards, new SizeD(size.Width * scale, size.Height * scale), _monitors, OverlayView.Cards)!.Value;
-        // No key: the graph moves with every reading.
-        Present(OverlayView.Cards, size, scale, at, null, DrawCards(cards, columns));
+        Present(OverlayView.Cards, size, scale, at, cards, DrawCards(cards, places));
     }
 
-    private Action<Painter> DrawCards(IReadOnlyList<Card> cards, int columns)
+    private Action<Painter> DrawCards(IReadOnlyList<Card> cards, IReadOnlyList<PointD> places)
     {
         (double opacity, CardColors colors) = (_settings.Cards.Opacity, Theme.Cards(_settings.Cards.TextColor));
-        return p => CardsRenderer.Draw(p, cards, columns, opacity, colors);
+        return p => CardsRenderer.Draw(p, cards, places, opacity, colors);
     }
 
     private void RenderFull(Snapshot snapshot)
@@ -594,9 +623,9 @@ internal sealed class App : NativeWindow
         double scale = ScaleOf(OverlayView.Full);
         MonitorArea monitor = Placement.MonitorOf(_settings.Full, _monitors, OverlayView.Full)!;
         (int rows, int columns) = FullGrid(monitor);
-        SizeD size = LayOutFull(snapshot, monitor, scale, rows, columns);
+        (SizeD size, FullPage page) = LayOutFull(snapshot, monitor, scale, rows, columns);
         if (Placement.Resolve(_settings.Full, new SizeD(size.Width * scale, size.Height * scale), _monitors, OverlayView.Full) is { } at)
-            Present(OverlayView.Full, size, scale, at, null, _content[OverlayView.Full].Draw);
+            Present(OverlayView.Full, size, scale, at, page, _content[OverlayView.Full].Draw);
     }
 
     /// <summary>Rows and columns of the full view: kept from the last resizing with the mouse, otherwise as many as the screen holds.</summary>
@@ -606,35 +635,35 @@ internal sealed class App : NativeWindow
             : FullRenderer.Grid(monitor.Work, Math.Max(monitor.DpiScale, ScaleOf(OverlayView.Full)));
 
     /// <summary>Prepares the content for a scale. Never larger than the screen: what does not fit goes to further pages.</summary>
-    private SizeD LayOutFull(Snapshot snapshot, MonitorArea monitor, double scale, int rows, int columns)
+    private (SizeD Size, FullPage Page) LayOutFull(Snapshot snapshot, MonitorArea monitor, double scale, int rows, int columns)
     {
         (int mostRows, int mostColumns) = FullRenderer.Grid(monitor.Work, scale);
         rows = Math.Min(rows, mostRows);
-        FullPage page = FullView.Build(snapshot, _settings, rows, Math.Min(columns, mostColumns), _page);
+        FullPage page = (_full ??= new FullView()).Update(snapshot, _settings, rows, Math.Min(columns, mostColumns), _page);
         _page = page.Page;
         SizeD size = FullRenderer.Measure(page, rows);
         _content[OverlayView.Full] = (size, p => FullRenderer.Draw(p, page, size, _settings.Full.Opacity));
-        return size;
+        return (size, page);
     }
 
     private double ScaleOf(OverlayView view)
         => SettingsOf(view).Scale * (Placement.MonitorOf(SettingsOf(view), _monitors, view)?.DpiScale ?? 1);
 
-    /// <param name="key">Describes the content; the same key as last time skips drawing. Null always draws.</param>
-    private void Present(OverlayView view, SizeD size, double scale, PointD at, string? key, Action<Painter> draw)
+    private void Present(OverlayView view, SizeD size, double scale, PointD at, object key, Action<Painter> draw)
     {
         OverlayWindow window = _windows[view];
-        if (window.Dragging || (key is not null && window.Visible && _drawn.GetValueOrDefault(view) == key))
+        if (window.Dragging || (window.Visible && _drawn.TryGetValue(view, out var last)
+            && last.Size == size && last.At == at && last.Scale == scale && FrameComparison.Same(last.Content, key)))
             return;
 
         _content[view] = (size, draw);
         Draw(view, new SizeD(size.Width * scale, size.Height * scale), at, scale);
-        if (key is not null)
-            _drawn[view] = key;
+        _drawn[view] = (size, scale, at, key);
     }
 
     private void Draw(OverlayView view, SizeD pixels, PointD at, double scale)
     {
+        _drawn.Remove(view);
         (SizeD size, Action<Painter> draw) = _content[view];
         _windows[view].Present(pixels, at, p =>
         {
@@ -660,6 +689,11 @@ internal sealed class App : NativeWindow
     {
         _windows[view].Hide();
         _drawn.Remove(view);
+        _content.Remove(view);
+        if (view == OverlayView.Full)
+            _full = null;
+        if (view == OverlayView.Cards)
+            _cardsShown = [];
     }
 
     private void Post(uint message) => Native.PostMessageW(Handle, message, 0, 0);

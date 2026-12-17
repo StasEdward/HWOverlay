@@ -59,7 +59,9 @@ internal sealed class LayeredSurface(Graphics graphics) : IDisposable
         writer.Write(pixels);
     }
 
-    public void Dispose()
+    public void Dispose() => ReleaseResources();
+
+    public void ReleaseResources()
     {
         ReleaseTarget();
         ReleaseBitmap();

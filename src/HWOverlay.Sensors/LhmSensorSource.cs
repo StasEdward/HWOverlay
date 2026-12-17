@@ -11,10 +11,15 @@ public sealed class LhmSensorSource : ISensorSource
     private readonly DiskActivity _disks = new();
     private Dictionary<string, List<IHardware>> _hardware = [];
     private List<DeviceInfo> _devices = [];
+    private NvidiaReader? _nvidia;
+    private string? _singleNvidia;
+    private bool _requiresPinRead;
+    private long _retryNvidia;
+    private long _nextStorageCheck;
     private volatile bool _changed = true;
 
     /// <summary>Opens the hardware, which takes several seconds.</summary>
-    public LhmSensorSource()
+    public LhmSensorSource(bool needStorage = true)
     {
         DriverAvailable = CanOpenDriver();
         _computer = new Computer
@@ -28,20 +33,27 @@ public sealed class LhmSensorSource : ISensorSource
         _computer.HardwareAdded += _ => _changed = true;
         _computer.HardwareRemoved += _ => _changed = true;
         _computer.Open();
-        Refresh();
+        Refresh(needStorage);
     }
 
     public IReadOnlyList<DeviceInfo> Devices => _devices;
 
     public bool DriverAvailable { get; }
 
-    public void Refresh()
+    public void Refresh() => Refresh(true);
+
+    public void Refresh(bool needStorage)
     {
         // Attaching storage reads every disk, which would wake a sleeping HDD.
-        if (!_computer.IsStorageEnabled && DiskActivity.HardDrives().All(_disks.IsSpunUp))
+        if (needStorage && !_computer.IsStorageEnabled && Environment.TickCount64 >= _nextStorageCheck)
         {
-            _computer.IsStorageEnabled = true;
-            _changed = true;
+            // Re-enumerate before attaching so a newly connected sleeping disk is protected too.
+            _nextStorageCheck = Environment.TickCount64 + 30_000;
+            if (DiskActivity.HardDrives().All(_disks.IsSpunUp))
+            {
+                _computer.IsStorageEnabled = true;
+                _changed = true;
+            }
         }
 
         if (!_changed)
@@ -70,7 +82,45 @@ public sealed class LhmSensorSource : ISensorSource
             devices.Add(device);
             hardwareById[id] = [hardware, .. hardware.SubHardware];
         }
+        _nvidia?.Dispose();
+        _nvidia = null;
+        _retryNvidia = 0;
+        _requiresPinRead = false;
+        var nvidia = hardwareById.Where(pair => pair.Value[0].HardwareType == HardwareType.GpuNvidia).ToArray();
+        _singleNvidia = nvidia.Length == 1 ? nvidia[0].Key : null;
         (_hardware, _devices) = (hardwareById, devices);
+    }
+
+    public IReadOnlyList<SensorReading> ReadGpu(string deviceId, GpuMetrics metrics)
+    {
+        if (deviceId != _singleNvidia || metrics == GpuMetrics.None || metrics.HasFlag(GpuMetrics.AllSensors) ||
+            Environment.TickCount64 < _retryNvidia)
+            return Read(deviceId);
+
+        if (_requiresPinRead && metrics.HasFlag(GpuMetrics.Connector))
+            return Read(deviceId);
+
+        if (_nvidia is null)
+        {
+            var initial = Read(deviceId);
+            // Keep pin monitoring on LHM even when a supported card initially has no current values.
+            _requiresPinRead = _hardware[deviceId][0].Name.Contains("5090", StringComparison.Ordinal) ||
+                _hardware[deviceId].Any(h => h.Sensors.Any(s => s.Name.StartsWith("12VHPWR Pin ", StringComparison.Ordinal)));
+            if (_requiresPinRead && metrics.HasFlag(GpuMetrics.Connector))
+                return initial;
+            _nvidia = NvidiaReader.Open(_hardware[deviceId][0].Name, initial);
+            if (_nvidia is null)
+                _retryNvidia = Environment.TickCount64 + 60_000;
+            return initial;
+        }
+
+        if (_nvidia.Read(metrics) is { } values)
+            return values;
+
+        _nvidia.Dispose();
+        _nvidia = null;
+        _retryNvidia = Environment.TickCount64 + 60_000;
+        return Read(deviceId);
     }
 
     public IReadOnlyList<SensorReading> Read(string deviceId)
@@ -92,7 +142,11 @@ public sealed class LhmSensorSource : ISensorSource
         return readings;
     }
 
-    public void Dispose() => _computer.Close();
+    public void Dispose()
+    {
+        _nvidia?.Dispose();
+        _computer.Close();
+    }
 
     private static bool CanOpenDriver()
     {

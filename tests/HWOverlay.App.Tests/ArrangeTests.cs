@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using HWOverlay.App.Windows;
+using HWOverlay.App.Rendering;
+using HWOverlay.Core.Views;
 using HWOverlay.Core;
 using HWOverlay.Core.Settings;
 
@@ -21,13 +23,13 @@ public sealed class ArrangeTests : IDisposable
 
     public ArrangeTests() => Start("""{ "scale": 0.6 }""", "{}");
 
-    private void Start(string cards, string full, TimeSpan readTime = default)
+    private void Start(string cards, string full, TimeSpan readTime = default, bool minimal = true)
     {
         string settings = Path.Combine(_folder, "settings.json");
         // No hotkeys: the real overlay may be running.
         File.WriteAllText(settings, $$"""
             { "hotkeys": { "minimal": "", "cards": "", "full": "", "toggleAll": "", "arrange": "", "panels": "", "pageNext": "", "pagePrev": "" },
-              "cards": {{cards}}, "full": {{full}} }
+              "minimal": { "enabled": {{(minimal ? "true" : "false")}} }, "cards": {{cards}}, "full": {{full}} }
             """);
         _store = new SettingsStore(settings);
         _store.Load();
@@ -251,6 +253,41 @@ public sealed class ArrangeTests : IDisposable
         // Every disk of this PC that answers must have its rates.
         Assert.All(sensors.Devices.Where(d => d.Device.DriveNumber is { } n && new Sensors.DiskActivity().Sample(n) is not null),
             d => Assert.Contains(d.Readings, r => r.Name == "Read Rate"));
+    }
+
+    [Fact]
+    public void Hidden_start_waits_for_the_first_visible_panel_before_opening_hardware()
+    {
+        _app.Dispose();
+        _source = null!;
+        Start("""{ "enabled": false }""", "{}", minimal: false);
+        Assert.Null(_source);
+        _app.Execute("minimal");
+        Pump(() => Window(OverlayView.Minimal).Visible);
+        Assert.NotNull(_source);
+    }
+
+    [Fact]
+    public void Full_labels_survive_value_changes_and_recreating_the_surface()
+    {
+        using var graphics = new Graphics();
+        using var window = new OverlayWindow(graphics);
+        byte[] Frame(string name, string value)
+        {
+            FullPage page = new([[new FullLine(name, new Cell(value), false)]], 0, 1);
+            SizeD size = FullRenderer.Measure(page, 1);
+            window.Present(size, new PointD(-30000, -30000), p => FullRenderer.Draw(p, page, size, 0.82));
+            string path = Path.Combine(_folder, "frame.bmp");
+            window.SaveFrame(path);
+            return File.ReadAllBytes(path);
+        }
+
+        byte[] original = Frame("CPU", "42");
+        Assert.False(original.SequenceEqual(Frame("CPU", "43")));
+        Assert.True(original.SequenceEqual(Frame("CPU", "42")));
+        Assert.False(original.SequenceEqual(Frame("GPU", "42")));
+        window.Hide();
+        Assert.True(original.SequenceEqual(Frame("CPU", "42")));
     }
 
     [Fact]

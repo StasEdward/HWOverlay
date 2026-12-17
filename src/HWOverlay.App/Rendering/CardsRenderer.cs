@@ -12,7 +12,8 @@ internal static class CardsRenderer
     private const float LineTop = 188, LineWidth = Right - Padding, LineHeight = 92;
 
     /// <param name="columns">Cards side by side; 1 is a single column.</param>
-    public static SizeD Measure(IReadOnlyList<Card> cards, int columns = 1) => CardGrid.Place(Sizes(cards), columns, Gap).Size;
+    public static (IReadOnlyList<PointD> At, SizeD Size) Layout(IReadOnlyList<Card> cards, int columns)
+        => CardGrid.Place(Sizes(cards), columns, Gap);
 
     /// <summary>The number of columns that fits a width at scale 1.</summary>
     public static int ColumnsForWidth(IReadOnlyList<Card> cards, double width) => CardGrid.ColumnsForWidth(width, Width, Gap, cards.Count);
@@ -20,9 +21,8 @@ internal static class CardsRenderer
     /// <summary>The number of columns that fits a height at scale 1.</summary>
     public static int ColumnsForHeight(IReadOnlyList<Card> cards, double height) => CardGrid.ColumnsForHeight(Sizes(cards), height, Gap);
 
-    public static void Draw(Painter p, IReadOnlyList<Card> cards, int columns, double opacity, CardColors colors)
+    public static void Draw(Painter p, IReadOnlyList<Card> cards, IReadOnlyList<PointD> places, double opacity, CardColors colors)
     {
-        IReadOnlyList<PointD> places = CardGrid.Place(Sizes(cards), columns, Gap).At;
         for (int i = 0; i < cards.Count; i++)
         {
             p.Offset(places[i].X, places[i].Y);

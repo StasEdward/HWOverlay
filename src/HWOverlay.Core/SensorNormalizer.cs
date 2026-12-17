@@ -8,11 +8,15 @@ public class SensorNormalizer(ISet<string> seenFans)
     public IReadOnlyList<SensorReading> Normalize(DeviceInfo device, IReadOnlyList<SensorReading> raw, bool driverAvailable)
     {
         var result = new List<SensorReading>(raw.Count);
-        HashSet<string> repeated = [.. raw.GroupBy(r => r.Id).Where(g => g.Count() > 1).Select(g => g.Key)];
+        var ids = new HashSet<string>(raw.Count);
+        HashSet<string>? repeated = null;
+        foreach (SensorReading reading in raw)
+            if (!ids.Add(reading.Id))
+                (repeated ??= []).Add(reading.Id);
         foreach (SensorReading reading in raw)
         {
             // The library gives "GPU Bus" and "GPU Memory" the same id.
-            SensorReading unique = repeated.Contains(reading.Id) ? reading with { Id = $"{reading.Id}#{reading.Name}" } : reading;
+            SensorReading unique = repeated?.Contains(reading.Id) == true ? reading with { Id = $"{reading.Id}#{reading.Name}" } : reading;
             if (IsReadable(device, unique, driverAvailable))
                 result.Add(Adjust(device, unique));
         }

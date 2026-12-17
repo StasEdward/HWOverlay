@@ -73,6 +73,22 @@ public class FullViewTests
     }
 
     [Fact]
+    public void Cached_layout_updates_values_and_handles_reordering_settings_and_resize()
+    {
+        var view = new FullView();
+        Snapshot first = Snap(Dev(Cpu, ("a", Quantity.Temperature, 40), ("b", Quantity.Temperature, 50)));
+        Snapshot second = Snap(Dev(Cpu, ("a", Quantity.Temperature, 92), ("b", Quantity.Temperature, 52)));
+        FullPage original = view.Update(first, Settings, 3, 1, 0);
+        Assert.Equal("92°C", view.Update(second, Settings, 3, 1, 0).Columns[0][1].Value!.Text);
+        Assert.Equal("40°C", original.Columns[0][1].Value!.Text);
+        Snapshot reordered = Snap(Dev(Cpu, ("b", Quantity.Temperature, 52), ("a", Quantity.Temperature, 92)));
+        Assert.Equal("b", view.Update(reordered, Settings, 3, 1, 0).Columns[0][1].Text);
+        Assert.Equal("a", view.Update(reordered, Settings, 2, 1, 1).Columns[0][1].Text);
+        var hidden = Settings with { FullHidden = [reordered.Devices[0].Readings[0].Id] };
+        Assert.Equal(1, view.Update(reordered, hidden, 2, 1, 1).PageCount);
+    }
+
+    [Fact]
     public void Empty_snapshot_gives_one_empty_page()
     {
         FullPage page = FullView.Build(Snap(), Settings, 40, 3, 0);

@@ -72,6 +72,50 @@ public class PollSchedulerTests
     }
 
     [Fact]
+    public void Late_batch_uses_one_deadline_despite_different_read_times()
+    {
+        var gpu = Build.Gpu;
+        _source.Devices = [Cpu, gpu];
+        Show(Cpu, gpu);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _source.OnRead = _ => _time.Advance(TimeSpan.FromMilliseconds(100));
+        _sut.Tick();
+        Assert.Equal(TimeSpan.FromMilliseconds(800), _sut.NextDelay);
+        _time.Advance(_sut.NextDelay!.Value);
+        _sut.Tick();
+        Assert.Equal(2, _source.Reads[Cpu.Id]);
+        Assert.Equal(2, _source.Reads[gpu.Id]);
+    }
+
+    [Fact]
+    public void Newly_visible_device_joins_existing_fast_schedule()
+    {
+        _source.Devices = [Cpu, Build.Gpu];
+        Show(Cpu);
+        _sut.Tick();
+        _time.Advance(TimeSpan.FromMilliseconds(1250));
+        Show(Cpu, Build.Gpu);
+        _sut.Tick();
+        _time.Advance(TimeSpan.FromMilliseconds(750));
+        _sut.Tick();
+        Assert.Equal(3, _source.Reads[Cpu.Id]);
+        Assert.Equal(2, _source.Reads[Build.Gpu.Id]);
+    }
+
+    [Fact]
+    public void Close_deadlines_are_combined_without_reading_early()
+    {
+        _sut.Periods = PollPeriods.Default with { Board = TimeSpan.FromMilliseconds(1040) };
+        Show(Cpu, Board);
+        _sut.Tick();
+        Assert.Equal(TimeSpan.FromMilliseconds(1040), _sut.NextDelay);
+        _time.Advance(_sut.NextDelay!.Value);
+        _sut.Tick();
+        Assert.Equal(2, _source.Reads[Board.Id]);
+        Assert.Equal(2, _source.Reads[Cpu.Id]);
+    }
+
+    [Fact]
     public void Late_tick_does_not_cause_a_burst()
     {
         Show(Cpu);
@@ -201,13 +245,106 @@ public class PollSchedulerTests
         Assert.Equal(afterRecovery + 1, _source.Reads[Board.Id]);
     }
 
+    [Fact]
+    public void Cpu_only_does_not_request_storage()
+    {
+        _sut.Tick(new Demand(["cpu"], false));
+        Assert.False(_source.StorageRequested);
+    }
+
+    [Fact]
+    public void Temperature_only_reuses_snapshot_without_sampling_disk_counters()
+    {
+        var demand = new Demand(["ssd"], false);
+        DeviceSnapshot before = Of(_sut.Tick(demand), Ssd);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Same(before, Of(_sut.Tick(demand), Ssd));
+        Assert.True(_source.StorageRequested);
+        Assert.Equal(0, _disks.Samples);
+        _time.Advance(TimeSpan.FromSeconds(59));
+        Assert.NotSame(before, Of(_sut.Tick(demand), Ssd));
+    }
+
+    [Fact]
+    public void Selecting_a_rate_samples_only_its_drive_and_deselecting_clears_it()
+    {
+        var demand = new Demand(["disks"], false) { Sensors = [Ssd.Id + "/rate/read"] };
+        _disks.SpunUp = false;
+        _sut.Tick(demand);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var sampled = Of(_sut.Tick(demand), Ssd);
+        Assert.Contains(sampled.Readings, r => r.Id == Ssd.Id + "/rate/read");
+        var temp = Of(_sut.Tick(new Demand(["disks"], false)), Ssd);
+        Assert.DoesNotContain(temp.Readings, r => r.Id.Contains("/rate/"));
+        Assert.Equal(2, _disks.Samples);
+    }
+
+    [Fact]
+    public void Full_view_skips_hidden_rates_and_catalog_restores_them()
+    {
+        _source.Devices = [Ssd];
+        var hidden = new HashSet<string> { Ssd.Id + "/rate/read", Ssd.Id + "/rate/write", Ssd.Id + "/rate/activity" };
+        _sut.Tick(new Demand([], true) { Hidden = hidden });
+        Assert.Equal(0, _disks.Samples);
+        _sut.Tick(new Demand([], true));
+        Assert.Equal(1, _disks.Samples);
+    }
+
+    [Fact]
+    public void Reconnected_device_does_not_inherit_old_deadline()
+    {
+        var demand = new Demand(["ssd"], false);
+        _sut.Tick(demand);
+        _source.Devices = [];
+        Assert.Empty(_sut.Tick(demand).Devices);
+        _source.Devices = [Ssd];
+        Assert.Single(_sut.Tick(demand).Devices);
+        Assert.Equal(2, _source.Reads[Ssd.Id]);
+    }
+
+    [Fact]
+    public void Catalog_and_full_view_never_reuse_partial_gpu_snapshot()
+    {
+        _source.Devices = [Build.Gpu];
+        var compact = new Demand(["gpu"], false) { GpuSelection = _ => GpuMetrics.Load };
+        var catalog = new Demand([], true);
+        Assert.Equal("GPU Core", Assert.Single(Of(_sut.Tick(compact), Build.Gpu).Readings).Name);
+        Assert.Equal("Temperature", Assert.Single(Of(_sut.Tick(catalog), Build.Gpu).Readings).Name);
+        _sut.Tick(compact);
+        _sut.Tick(compact with { Everything = true });
+        Assert.Equal(2, _source.Reads[Build.Gpu.Id]);
+        Assert.Equal([GpuMetrics.Load, GpuMetrics.Load], _source.Partial);
+    }
+
+    [Fact]
+    public void Changing_selected_gpu_metrics_reads_immediately_but_same_selection_keeps_cadence()
+    {
+        _source.Devices = [Build.Gpu];
+        var demand = new Demand(["gpu"], false) { GpuSelection = _ => GpuMetrics.Load };
+        _sut.Tick(demand);
+        _sut.Tick(demand with { });
+        _sut.Tick(demand with { GpuSelection = _ => GpuMetrics.Power });
+        _sut.Tick(demand with { GpuSelection = _ => GpuMetrics.AllSensors | GpuMetrics.Load });
+        Assert.Equal([GpuMetrics.Load, GpuMetrics.Power], _source.Partial);
+        Assert.Equal(1, _source.Reads[Build.Gpu.Id]);
+    }
+
     private sealed class FakeSource : ISensorSource
     {
+        public List<GpuMetrics> Partial { get; } = [];
+        public IReadOnlyList<SensorReading> ReadGpu(string deviceId, GpuMetrics metrics)
+        {
+            Partial.Add(metrics);
+            return [new SensorReading(deviceId + "/load/0", "GPU Core", Quantity.Load, 0, 40)];
+        }
+
         public Dictionary<string, int> Reads { get; } = [];
         public HashSet<string> Failing { get; } = [];
         public Action<string>? OnRead { get; set; }
         public IReadOnlyList<DeviceInfo> Devices { get; set; } = [];
         public bool DriverAvailable => true;
+        public bool StorageRequested { get; private set; }
+        public void Refresh(bool needStorage) => StorageRequested = needStorage;
 
         public IReadOnlyList<SensorReading> Read(string deviceId)
         {
@@ -238,7 +375,12 @@ public class PollSchedulerTests
             };
         }
 
-        public DiskSample? Sample(int driveNumber) => Get(driveNumber);
+        public int Samples { get; private set; }
+        public DiskSample? Sample(int driveNumber)
+        {
+            Samples++;
+            return Get(driveNumber);
+        }
         public bool IsSpunUp(int driveNumber) => SpunUp;
         private DiskSample Get(int drive) => _samples.GetValueOrDefault(drive) ?? new DiskSample(0, 0, 0, 0, 0, 0);
     }

@@ -28,11 +28,8 @@ public class CardsView
     {
         var cards = new List<Card>();
         var rows = new List<(string, IReadOnlyList<Cell>)>();
-        foreach (string item in Panel.Rows(OverlayView.Cards, settings, s))
+        foreach (Category category in Panel.VisibleCategories(OverlayView.Cards, settings, s))
         {
-            if (Panel.Find(OverlayView.Cards, item, s) is not { } category)
-                continue;
-
             IReadOnlyList<string> selected = Panel.Selected(OverlayView.Cards, category, settings, s);
             string? mark = Panel.Graph(category, settings);
             List<(string, IReadOnlyList<Cell>)> sensors = [.. Panel.Sensors(category, [.. selected.Where(i => i != mark)], s, settings)

@@ -61,7 +61,7 @@ App? app = null;
 var loop = new PollLoop(
     () =>
     {
-        ISensorSource source = demo is null ? new LhmSensorSource() : new RecordedSource(demo, animate: true);
+        ISensorSource source = demo is null ? new LhmSensorSource(needStorage: false) : new RecordedSource(demo, animate: true);
         if (!source.DriverAvailable)
             app?.Notify("The PawnIO driver is not available, so CPU temperatures and motherboard sensors are missing. Install it from pawnio.eu and restart HWOverlay.");
         return source;

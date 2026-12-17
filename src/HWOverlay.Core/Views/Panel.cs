@@ -52,6 +52,57 @@ public static class Panel
     public static IReadOnlyList<Category> Categories(OverlayView view, Snapshot s)
         => [.. (view == OverlayView.Cards ? CardsCategories : MinimalCategories).SelectMany(c => c == Cards ? GraphicsCards(view, s) : [c])];
 
+    /// <summary>Expand the graphics cards once for all rows in a frame.</summary>
+    public static IEnumerable<Category> VisibleCategories(OverlayView view, AppSettings settings, Snapshot snapshot)
+    {
+        var categories = Categories(view, snapshot);
+        foreach (string row in Rows(view, settings, snapshot))
+        {
+            foreach (Category category in categories)
+            {
+                if (!category.Key.Equals(row, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                yield return category;
+                break;
+            }
+        }
+    }
+
+    public static GpuMetrics RequestedGpu(DeviceInfo gpu, AppSettings settings, bool minimal, bool cards)
+    {
+        var snapshot = new Snapshot([new DeviceSnapshot(gpu, [], default, false)], false);
+        GpuMetrics result = GpuMetrics.None;
+        if (minimal)
+            Include(OverlayView.Minimal);
+        if (cards)
+            Include(OverlayView.Cards);
+        return result;
+
+        void Include(OverlayView view)
+        {
+            foreach (Category category in VisibleCategories(view, settings, snapshot))
+            {
+                if (category.Key == "connector")
+                    result |= GpuMetrics.Connector;
+                if (category.Device != gpu.Id)
+                    continue;
+                foreach (string item in Selected(view, category, settings, snapshot))
+                    result |= MetricOf(item);
+                if (view == OverlayView.Cards && Graph(category, settings) is { } graph)
+                    result |= MetricOf(graph);
+            }
+        }
+
+        static GpuMetrics MetricOf(string key) => key switch
+        {
+            "temp" => GpuMetrics.Temperature,
+            "load" => GpuMetrics.Load,
+            "clock" => GpuMetrics.Clock,
+            "power" => GpuMetrics.Power,
+            _ => GpuMetrics.AllSensors,
+        };
+    }
+
     public static Category? Find(OverlayView view, string key, Snapshot s)
         => Categories(view, s).FirstOrDefault(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
 
