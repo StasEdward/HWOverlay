@@ -53,6 +53,24 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Theory]
+    [InlineData("3", 3)]
+    [InlineData("0", 1)]
+    [InlineData("-2", 1)]
+    public void Columns_of_the_cards_are_at_least_one(string value, int columns)
+    {
+        Write($$"""{ "cards": { "columns": {{value}} } }""");
+        _sut.Load();
+        Assert.Equal(columns, _sut.Current.Cards.Columns);
+    }
+
+    [Fact]
+    public void Columns_are_only_written_when_set()
+    {
+        _sut.Save(AppSettings.Default);
+        Assert.DoesNotContain("columns", File.ReadAllText(_path));
+    }
+
+    [Theory]
     [InlineData("#FFD000", 0xFFD000)]
     [InlineData("ffd000", 0xFFD000)]
     [InlineData(" #00a888 ", 0x00A888)]
