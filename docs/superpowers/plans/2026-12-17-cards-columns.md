@@ -34,7 +34,7 @@ tests `tests/HWOverlay.Core.Tests/CardGridTests.cs`, `SettingsStoreTests.cs`.
 `CardGrid.ColumnsForWidth(double width, double itemWidth, double gap, int count) : int`;
 `CardGrid.ColumnsForHeight(IReadOnlyList<SizeD> items, double height, double gap) : int`.
 
-- [ ] Tests: 3 items 600 wide of heights 308, 308, 400 with gap 20 → 1 column 600×1056, 2 columns 1220×736,
+- [ ] Tests: 3 items 600 wide of heights 308, 308, 400 with gap 20 → 1 column 600×1056, 2 columns 1220×728,
   3 columns 1840×400; columns above the count act as the count; widths 600→1, 1240→2, 1900→3, 5000→3;
   height 740→2, 2000→1, 300→3; file `{ "cards": { "columns": 3 } }` reads 3, `0` reads 1, default writes nothing.
 - [ ] Implement, run, commit.
