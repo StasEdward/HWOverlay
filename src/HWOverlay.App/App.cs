@@ -541,7 +541,7 @@ internal sealed class App : NativeWindow
         else
             at = Placement.Resolve(_settings.Cards, new SizeD(size.Width * scale, size.Height * scale), _monitors, OverlayView.Cards)!.Value;
         // No key: the graph moves with every reading.
-        Present(OverlayView.Cards, size, scale, at, null, p => CardsRenderer.Draw(p, cards, _settings.Cards.Opacity));
+        Present(OverlayView.Cards, size, scale, at, null, p => CardsRenderer.Draw(p, cards, _settings.Cards.Opacity, Theme.Cards(_settings.Cards.TextColor)));
     }
 
     private void RenderFull(Snapshot snapshot)

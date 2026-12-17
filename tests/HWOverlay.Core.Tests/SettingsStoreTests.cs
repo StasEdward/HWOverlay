@@ -42,6 +42,31 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Text_colour_of_the_cards_is_read_and_only_written_when_set()
+    {
+        Write("""{ "cards": { "textColor": "#FFD000" } }""");
+        _sut.Load();
+        Assert.Equal(("#FFD000", null), (_sut.Current.Cards.TextColor, _sut.Current.Minimal.TextColor));
+
+        _sut.Save(AppSettings.Default);
+        Assert.DoesNotContain("textColor", File.ReadAllText(_path));
+    }
+
+    [Theory]
+    [InlineData("#FFD000", 0xFFD000)]
+    [InlineData("ffd000", 0xFFD000)]
+    [InlineData(" #00a888 ", 0x00A888)]
+    [InlineData("#FFF", null)]
+    [InlineData("yellow", null)]
+    [InlineData("#GG0000", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Colour_is_six_hex_digits(string? text, int? rgb) => Assert.Equal(rgb, HexColor.Parse(text));
+
+    [Fact]
+    public void Colour_is_written_as_hash_and_six_digits() => Assert.Equal("#00A888", HexColor.Format(0x00A888));
+
+    [Fact]
     public void Partial_file_keeps_defaults_for_the_rest()
     {
         Write("""

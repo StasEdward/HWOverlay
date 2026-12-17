@@ -1,3 +1,4 @@
+using HWOverlay.Core.Settings;
 using HWOverlay.Core.Views;
 using Vortice.Mathematics;
 
@@ -22,6 +23,12 @@ internal static class Theme
         _ => Text,
     };
 
+    /// <summary>Colours of the cards' text: the colour from the settings for all text, or the built-in ones.</summary>
+    public static CardColors Cards(string? textColor)
+        => HexColor.Parse(textColor) is { } rgb && Rgb(rgb) is var chosen
+            ? new CardColors(chosen, chosen, Rgb(rgb, 0.6))
+            : new CardColors(Text, Secondary, Secondary);
+
     public static Color4 Of(Accent accent) => accent switch
     {
         Accent.Blue => Rgb(0x338CED),
@@ -31,4 +38,16 @@ internal static class Theme
 
     private static Color4 Rgb(int rgb, double alpha = 1)
         => new((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, (float)alpha);
+}
+
+/// <param name="Label">Titles, labels and separators.</param>
+internal sealed record CardColors(Color4 Value, Color4 Label, Color4 Muted)
+{
+    /// <summary>Warnings and critical values keep their colours whatever the text colour is.</summary>
+    public Color4 Of(Severity severity) => severity switch
+    {
+        Severity.Normal => Value,
+        Severity.Muted => Muted,
+        _ => Theme.Of(severity),
+    };
 }

@@ -1,8 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace HWOverlay.Core.Settings;
 
 /// <param name="Monitor">Device name such as \\.\DISPLAY1, or null for the default monitor of the view.</param>
 /// <param name="X">Position relative to the monitor's work area, in pixels; null for the default place.</param>
-public record ViewSettings(bool Enabled, string? Monitor, double? X, double? Y, double Scale, double Opacity)
+/// <param name="TextColor">Colour of all text, "#RRGGBB"; null for the built-in colours. Only the cards view uses it.</param>
+public record ViewSettings(bool Enabled, string? Monitor, double? X, double? Y, double Scale, double Opacity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TextColor = null)
 {
     internal ViewSettings Clamped() => this with { Scale = Math.Clamp(Scale, AppSettings.MinScale, AppSettings.MaxScale), Opacity = Math.Clamp(Opacity, 0, 1) };
 }
